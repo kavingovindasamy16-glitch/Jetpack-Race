@@ -412,6 +412,69 @@ class Checkpoint {
 }
 
 /**
+ * Represents a dangerous laser barrier or moving hazard.
+ */
+class Hazard {
+  constructor(
+    x,
+    y,
+    width,
+    height,
+    moveAxis = null,
+    moveRange = 0,
+    moveSpeed = 0
+  ) {
+    this.baseX = x;
+    this.baseY = y;
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.moveAxis = moveAxis;
+    this.moveRange = moveRange;
+    this.moveSpeed = moveSpeed;
+  }
+
+  update(elapsedTime) {
+    if (!this.moveAxis || this.moveRange === 0) return;
+    const offset = Math.sin(elapsedTime * this.moveSpeed) * this.moveRange;
+    if (this.moveAxis === "y") {
+      this.y = this.baseY + offset;
+    } else if (this.moveAxis === "x") {
+      this.x = this.baseX + offset;
+    }
+  }
+
+  checkHit(player) {
+    return (
+      player.x + player.halfW > this.x &&
+      player.x - player.halfW < this.x + this.width &&
+      player.y + player.halfH > this.y &&
+      player.y - player.halfH < this.y + this.height
+    );
+  }
+
+  draw(ctx, elapsedTime) {
+    ctx.save();
+    const pulse = 0.7 + 0.3 * Math.sin(elapsedTime * 12);
+    ctx.fillStyle = `rgba(239, 68, 68, ${(0.35 * pulse).toFixed(2)})`;
+    ctx.fillRect(this.x - 3, this.y - 3, this.width + 6, this.height + 6);
+
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(this.x, this.y, this.width, this.height);
+
+    // Bright laser core
+    ctx.fillStyle = "#fecaca";
+    if (this.width < this.height) {
+      ctx.fillRect(this.x + this.width / 2 - 1.5, this.y, 3, this.height);
+    } else {
+      ctx.fillRect(this.x, this.y + this.height / 2 - 1.5, this.width, 3);
+    }
+    ctx.restore();
+  }
+}
+
+/**
  * Represents a solid platform or obstacle in the racing arena.
  */
 class SolidBlock {
@@ -505,6 +568,8 @@ class GameState {
     this.completedCheckpoints = 0;
     this.raceFinished = false;
     this.raceTime = 0;
+    this.hitCooldown = 0;
+    this.hazards = [];
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
 
     if (levelNum === 1) {
@@ -561,8 +626,35 @@ class GameState {
       ];
       this.checkpoints[0].active = true;
       return;
+    } else if (levelNum === 4) {
+      // Level 4: Dangerous laser barriers, moving hazards, and difficult flying paths
+      this.player.fuelBurnRate = 40;
+      this.solids = [
+        new SolidBlock(140, 355, 60, 16, "platform"),
+        new SolidBlock(325, 290, 55, 16, "platform"),
+        new SolidBlock(510, 210, 24, 120, "obstacle"),
+        new SolidBlock(695, 330, 55, 16, "platform"),
+      ];
+      this.hazards = [
+        new Hazard(265, 140, 10, 160, "y", 75, 2.4),
+        new Hazard(410, 235, 90, 10, "x", 45, 2.8),
+        new Hazard(635, 110, 10, 155, "y", 85, 3.0),
+        new Hazard(790, 180, 10, 170, "y", 70, 3.2),
+      ];
+      this.fuelRefills = [
+        new FuelRefillPoint(352, 145),
+        new FuelRefillPoint(605, 350),
+      ];
+      this.checkpoints = [
+        new Checkpoint(1, 215, 90, 200),
+        new Checkpoint(2, 385, 295, 430),
+        new Checkpoint(3, 580, 90, 200),
+        new Checkpoint(4, 745, 285, 425),
+      ];
+      this.checkpoints[0].active = true;
+      return;
     } else {
-      // Levels 4-5: Challenging racing track with narrow passages & chicanes
+      // Level 5: Challenging racing track with narrow passages & chicanes
       this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
       this.solids = [
         // Section 1: Launchpad elevation split
@@ -603,9 +695,26 @@ class GameState {
     if (!this.raceFinished) {
       this.raceTime += dt;
     }
+    if (this.hitCooldown > 0) {
+      this.hitCooldown = Math.max(0, this.hitCooldown - dt);
+    }
     this.solids.forEach((solid) => solid.update(this.elapsedTime));
+    this.hazards.forEach((hazard) => hazard.update(this.elapsedTime));
     this.player.update(dt, this.elapsedTime, this.input, this.solids);
     this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
+
+    if (this.hitCooldown <= 0) {
+      for (const hazard of this.hazards) {
+        if (hazard.checkHit(this.player)) {
+          this.score = Math.max(0, this.score - 50);
+          this.player.fuel = Math.max(0, this.player.fuel - 20);
+          this.player.vx = -160;
+          this.player.vy = -120;
+          this.hitCooldown = 0.8;
+          break;
+        }
+      }
+    }
 
     for (let i = 0; i < this.checkpoints.length; i++) {
       if (this.checkpoints[i].checkPass(this.player)) {
@@ -1038,6 +1147,7 @@ class Renderer {
     this.drawStartAndFinish(state.elapsedTime);
     state.checkpoints.forEach((cp) => cp.draw(this.ctx, state.elapsedTime));
     state.solids.forEach((solid) => solid.draw(this.ctx));
+    state.hazards.forEach((hazard) => hazard.draw(this.ctx, state.elapsedTime));
     state.fuelRefills.forEach((refill) =>
       refill.draw(this.ctx, state.elapsedTime)
     );
