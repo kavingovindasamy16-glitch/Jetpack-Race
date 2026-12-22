@@ -30,6 +30,122 @@ const PLANNED_LEVELS = Object.freeze([
 ]);
 
 /**
+ * Synthesizes futuristic game audio (music, jetpack, SFX) via Web Audio API.
+ */
+class SoundManager {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    this.musicTimer = null;
+    this.noteIndex = 0;
+    this.jetpackOsc = null;
+    this.jetpackGain = null;
+    this.isJetpackOn = false;
+
+    const unlock = () => {
+      this.init();
+      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("pointerdown", unlock);
+    };
+    window.addEventListener("keydown", unlock);
+    window.addEventListener("pointerdown", unlock);
+  }
+
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") this.ctx.resume();
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    this.ctx = new AudioCtx();
+    this.setupJetpackSound();
+    this.startMusic();
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.jetpackGain && this.ctx) {
+      this.jetpackGain.gain.setTargetAtTime(
+        this.muted || !this.isJetpackOn ? 0 : 0.045,
+        this.ctx.currentTime,
+        0.04
+      );
+    }
+  }
+
+  setupJetpackSound() {
+    if (!this.ctx) return;
+    this.jetpackOsc = this.ctx.createOscillator();
+    this.jetpackGain = this.ctx.createGain();
+    this.jetpackOsc.type = "sawtooth";
+    this.jetpackOsc.frequency.value = 95;
+    this.jetpackGain.gain.value = 0;
+    this.jetpackOsc.connect(this.jetpackGain);
+    this.jetpackGain.connect(this.ctx.destination);
+    this.jetpackOsc.start();
+  }
+
+  setJetpackActive(active) {
+    this.isJetpackOn = active;
+    if (!this.ctx || !this.jetpackGain) return;
+    const target = active && !this.muted ? 0.045 : 0;
+    this.jetpackGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
+  }
+
+  startMusic() {
+    if (this.musicTimer) return;
+    const notes = [220, 261.63, 329.63, 392, 329.63, 261.63, 246.94, 293.66];
+    this.musicTimer = setInterval(() => {
+      if (!this.ctx || this.muted || this.ctx.state !== "running") return;
+      const freq = notes[this.noteIndex % notes.length];
+      this.noteIndex++;
+      this.playTone(freq, 0.22, "triangle", 0.025);
+    }, 280);
+  }
+
+  playTone(freq, duration, type = "sine", volume = 0.08, endFreq = null) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(20, endFreq),
+        now + duration
+      );
+    }
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  playCheckpoint() {
+    this.playTone(523.25, 0.12, "sine", 0.09);
+    setTimeout(() => this.playTone(783.99, 0.18, "sine", 0.09), 70);
+  }
+
+  playFuelRefill() {
+    this.playTone(440, 0.2, "triangle", 0.09, 880);
+  }
+
+  playCrash() {
+    this.playTone(170, 0.26, "sawtooth", 0.12, 42);
+  }
+
+  playVictory() {
+    this.playTone(523.25, 0.15, "triangle", 0.1);
+    setTimeout(() => this.playTone(659.25, 0.15, "triangle", 0.1), 110);
+    setTimeout(() => this.playTone(783.99, 0.28, "triangle", 0.11), 220);
+  }
+}
+
+/**
  * Tracks keyboard input for jetpack flight controls.
  */
 class InputHandler {
@@ -634,17 +750,20 @@ class SolidBlock {
  * Tracks high-level game state and loop diagnostics.
  */
 class GameState {
-  constructor(input) {
+  constructor(input, sound) {
     this.screen = "INITIALIZED";
     this.elapsedTime = 0;
     this.fps = 0;
     this.currentLevel = 1;
     this.unlockedLevel = 1;
     this.input = input;
+    this.sound = sound;
     this.loadLevel(this.currentLevel);
 
     window.addEventListener("keydown", (e) => {
-      if (e.code === "KeyR") {
+      if (e.code === "KeyM") {
+        this.sound.toggleMute();
+      } else if (e.code === "KeyR") {
         this.loadLevel(this.currentLevel);
       } else if (
         e.code === "KeyN" &&
@@ -835,17 +954,51 @@ class GameState {
     this.sparks = this.sparks.filter((s) => {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
+      s.vy += 180 * dt;
       s.life -= dt;
       return s.life > 0;
     });
+
+    const isThrusting = this.input.up && this.player.fuel > 0;
+    this.sound.setJetpackActive(isThrusting);
+    if (isThrusting && Math.random() < 0.65) {
+      this.sparks.push({
+        x: this.player.x - 12 + (Math.random() - 0.5) * 6,
+        y: this.player.y + 14,
+        vx: (Math.random() - 0.5) * 40 - this.player.vx * 0.2,
+        vy: 90 + Math.random() * 60,
+        life: 0.28,
+        color: Math.random() < 0.5 ? "251, 146, 60" : "253, 224, 71",
+      });
+    }
+
     this.solids.forEach((solid) => solid.update(this.elapsedTime));
     this.hazards.forEach((hazard) => hazard.update(this.elapsedTime));
     this.player.update(dt, this.elapsedTime, this.input, this.solids);
-    this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
+
+    this.fuelRefills.forEach((refill) => {
+      const wasReady = refill.cooldown === 0;
+      refill.update(dt, this.player);
+      if (wasReady && refill.cooldown > 0) {
+        this.sound.playFuelRefill();
+        for (let i = 0; i < 10; i++) {
+          const ang = (Math.PI * 2 * i) / 10;
+          this.sparks.push({
+            x: refill.x,
+            y: refill.y,
+            vx: Math.cos(ang) * 90,
+            vy: Math.sin(ang) * 90,
+            life: 0.35,
+            color: "16, 185, 129",
+          });
+        }
+      }
+    });
 
     if (this.hitCooldown <= 0) {
       for (const hazard of this.hazards) {
         if (hazard.checkHit(this.player)) {
+          this.sound.playCrash();
           this.score = Math.max(0, this.score - 50);
           this.player.fuel = Math.max(0, this.player.fuel - 20);
           this.player.vx = -160;
@@ -860,6 +1013,7 @@ class GameState {
               vx: Math.cos(ang) * 140,
               vy: Math.sin(ang) * 140,
               life: 0.35,
+              color: "239, 68, 68",
             });
           }
           break;
@@ -869,8 +1023,20 @@ class GameState {
 
     for (let i = 0; i < this.checkpoints.length; i++) {
       if (this.checkpoints[i].checkPass(this.player)) {
+        this.sound.playCheckpoint();
         this.completedCheckpoints += 1;
         this.score += 100;
+        for (let p = 0; p < 10; p++) {
+          const ang = (Math.PI * 2 * p) / 10;
+          this.sparks.push({
+            x: this.checkpoints[i].x,
+            y: this.player.y,
+            vx: Math.cos(ang) * 100,
+            vy: Math.sin(ang) * 100,
+            life: 0.35,
+            color: "251, 191, 36",
+          });
+        }
         if (i + 1 < this.checkpoints.length) {
           this.checkpoints[i + 1].active = true;
         }
@@ -883,6 +1049,7 @@ class GameState {
       this.player.x >= CONFIG.FINISH_X - 10
     ) {
       this.raceFinished = true;
+      this.sound.playVictory();
       const parTime = 25 + this.currentLevel * 3;
       const timeBonus = Math.max(0, Math.round((parTime - this.raceTime) * 15));
       const fuelBonus = Math.round(this.player.fuel * 3);
@@ -1334,7 +1501,8 @@ class Renderer {
       refill.draw(this.ctx, state.elapsedTime)
     );
     state.sparks.forEach((s) => {
-      this.ctx.fillStyle = `rgba(251, 146, 60, ${(s.life / 0.35).toFixed(2)})`;
+      const rgb = s.color || "251, 146, 60";
+      this.ctx.fillStyle = `rgba(${rgb}, ${(s.life / 0.35).toFixed(2)})`;
       this.ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
     });
     state.player.draw(this.ctx);
@@ -1398,7 +1566,8 @@ class JetpackRaceGame {
     }
 
     this.input = new InputHandler();
-    this.state = new GameState(this.input);
+    this.sound = new SoundManager();
+    this.state = new GameState(this.input, this.sound);
     this.renderer = new Renderer(
       canvas,
       CONFIG.LOGICAL_WIDTH,
