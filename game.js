@@ -334,16 +334,22 @@ class FuelRefillPoint {
  * Represents a racing checkpoint gate along the track.
  */
 class Checkpoint {
-  constructor(id, x) {
+  constructor(id, x, minY = CONFIG.ARENA_TOP_Y + 30, maxY = CONFIG.GROUND_Y - 12) {
     this.id = id;
     this.x = x;
+    this.minY = minY;
+    this.maxY = maxY;
     this.completed = false;
     this.active = false;
   }
 
   checkPass(player) {
     if (!this.active || this.completed) return false;
-    if (Math.abs(player.x - this.x) < 22) {
+    if (
+      Math.abs(player.x - this.x) < 22 &&
+      player.y >= this.minY &&
+      player.y <= this.maxY
+    ) {
       this.completed = true;
       this.active = false;
       return true;
@@ -353,8 +359,8 @@ class Checkpoint {
 
   draw(ctx, elapsedTime) {
     ctx.save();
-    const topY = CONFIG.ARENA_TOP_Y + 30;
-    const bottomY = CONFIG.GROUND_Y - 12;
+    const topY = this.minY;
+    const bottomY = this.maxY;
 
     if (this.completed) {
       // Completed checkpoint: emerald green
@@ -531,8 +537,32 @@ class GameState {
         new FuelRefillPoint(310, 145),
         new FuelRefillPoint(610, 340),
       ];
+    } else if (levelNum === 3) {
+      // Level 3: Difficult track with narrow passages, moving platforms, and high/low checkpoints
+      this.player.fuelBurnRate = 36;
+      this.solids = [
+        new SolidBlock(145, 340, 65, 16, "platform", "y", 55, 1.8),
+        new SolidBlock(290, 64, 24, 150, "obstacle"),
+        new SolidBlock(290, 300, 24, 148, "obstacle"),
+        new SolidBlock(445, 290, 65, 16, "platform", "x", 50, 2.0),
+        new SolidBlock(560, 210, 24, 110, "obstacle", "y", 95, 2.6),
+        new SolidBlock(665, 320, 65, 16, "platform", "y", 60, 2.2),
+        new SolidBlock(795, 64, 24, 175, "obstacle"),
+      ];
+      this.fuelRefills = [
+        new FuelRefillPoint(302, 255),
+        new FuelRefillPoint(572, 115),
+      ];
+      this.checkpoints = [
+        new Checkpoint(1, 230, 85, 210),
+        new Checkpoint(2, 410, 290, 435),
+        new Checkpoint(3, 615, 85, 210),
+        new Checkpoint(4, 755, 290, 435),
+      ];
+      this.checkpoints[0].active = true;
+      return;
     } else {
-      // Levels 3-5: Challenging racing track with narrow passages & chicanes
+      // Levels 4-5: Challenging racing track with narrow passages & chicanes
       this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
       this.solids = [
         // Section 1: Launchpad elevation split
