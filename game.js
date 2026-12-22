@@ -87,6 +87,11 @@ class Player {
     this.moveAccel = 950;
     this.maxVx = 280;
     this.maxVy = 380;
+
+    // Fuel system
+    this.maxFuel = 100;
+    this.fuel = this.maxFuel;
+    this.fuelBurnRate = 28;
   }
 
   update(dt, elapsedTime, input) {
@@ -101,13 +106,17 @@ class Player {
     }
     this.vx = Math.max(-this.maxVx, Math.min(this.maxVx, this.vx));
 
-    // Vertical movement: gravity + jetpack thrust
+    // Vertical movement: gravity + jetpack thrust (requires fuel)
     this.vy += this.gravity * dt;
-    if (input.up) {
+    const isThrusting = input.up && this.fuel > 0;
+    if (isThrusting) {
       this.vy -= this.thrust * dt;
+      this.fuel = Math.max(0, this.fuel - this.fuelBurnRate * dt);
       this.flameScale = 1.0 + Math.abs(Math.sin(elapsedTime * 22)) * 0.55;
-    } else {
+    } else if (this.fuel > 0) {
       this.flameScale = 0.25 + Math.abs(Math.sin(elapsedTime * 10)) * 0.15;
+    } else {
+      this.flameScale = 0;
     }
     this.vy = Math.max(-this.maxVy, Math.min(this.maxVy, this.vy));
 
@@ -147,23 +156,25 @@ class Player {
     ctx.translate(this.x, this.y);
     ctx.rotate(this.tilt);
 
-    // Jetpack thruster flame (animated)
-    const flameH = 18 * this.flameScale;
-    ctx.fillStyle = "#f97316";
-    ctx.beginPath();
-    ctx.moveTo(-17, 10);
-    ctx.lineTo(-12, 10 + flameH);
-    ctx.lineTo(-7, 10);
-    ctx.closePath();
-    ctx.fill();
+    // Jetpack thruster flame (animated, hidden when fuel is empty)
+    if (this.flameScale > 0) {
+      const flameH = 18 * this.flameScale;
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.moveTo(-17, 10);
+      ctx.lineTo(-12, 10 + flameH);
+      ctx.lineTo(-7, 10);
+      ctx.closePath();
+      ctx.fill();
 
-    ctx.fillStyle = "#fde047";
-    ctx.beginPath();
-    ctx.moveTo(-15, 10);
-    ctx.lineTo(-12, 10 + flameH * 0.6);
-    ctx.lineTo(-9, 10);
-    ctx.closePath();
-    ctx.fill();
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.moveTo(-15, 10);
+      ctx.lineTo(-12, 10 + flameH * 0.6);
+      ctx.lineTo(-9, 10);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Jetpack unit
     ctx.fillStyle = "#475569";
@@ -219,6 +230,73 @@ class Player {
 }
 
 /**
+ * Represents a fuel refill station in the arena.
+ */
+class FuelRefillPoint {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 16;
+    this.cooldown = 0;
+    this.respawnTime = 5;
+  }
+
+  update(dt, player) {
+    if (this.cooldown > 0) {
+      this.cooldown = Math.max(0, this.cooldown - dt);
+      return;
+    }
+
+    const dist = Math.hypot(player.x - this.x, player.y - this.y);
+    if (dist < this.radius + 18 && player.fuel < player.maxFuel) {
+      player.fuel = Math.min(player.maxFuel, player.fuel + 50);
+      this.cooldown = this.respawnTime;
+    }
+  }
+
+  draw(ctx, elapsedTime) {
+    ctx.save();
+    const bob = Math.sin(elapsedTime * 3 + this.x) * 3;
+    const drawY = this.y + bob;
+
+    if (this.cooldown > 0) {
+      // Recharging indicator
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(this.x, drawY, this.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(148, 163, 184, 0.6)";
+      ctx.font = "10px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`${Math.ceil(this.cooldown)}s`, this.x, drawY + 3);
+    } else {
+      // Active glowing fuel cell
+      const pulse = 0.7 + 0.3 * Math.sin(elapsedTime * 4);
+      ctx.fillStyle = `rgba(16, 185, 129, ${(0.2 * pulse).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(this.x, drawY, this.radius + 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#10b981";
+      ctx.strokeStyle = "#6ee7b7";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(this.x - 10, drawY - 13, 20, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#064e3b";
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("F", this.x, drawY + 4);
+    }
+    ctx.restore();
+  }
+}
+
+/**
  * Tracks high-level game state and loop diagnostics.
  */
 class GameState {
@@ -228,6 +306,11 @@ class GameState {
     this.fps = 0;
     this.input = input;
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
+    this.fuelRefills = [
+      new FuelRefillPoint(290, 330),
+      new FuelRefillPoint(500, 240),
+      new FuelRefillPoint(710, 330),
+    ];
   }
 
   update(dt) {
@@ -236,6 +319,7 @@ class GameState {
       this.fps = Math.round(1 / dt);
     }
     this.player.update(dt, this.elapsedTime, this.input);
+    this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
   }
 }
 
@@ -457,20 +541,53 @@ class Renderer {
     // 5 Planned Levels Pills in HUD
     ctx.textAlign = "center";
     levels.forEach((level, idx) => {
-      const pillX = 430 + idx * 72;
+      const pillX = 480 + idx * 70;
       const pillY = 20;
       ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
       ctx.strokeStyle = "#334155";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(pillX, pillY, 64, 26, 6);
+      ctx.roundRect(pillX, pillY, 62, 26, 6);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "bold 11px monospace";
-      ctx.fillText(`LVL ${level.id}`, pillX + 32, pillY + 17);
+      ctx.fillText(`LVL ${level.id}`, pillX + 31, pillY + 17);
     });
+
+    // Fuel Bar in HUD
+    const fuelRatio = state.player.fuel / state.player.maxFuel;
+    const barX = 270;
+    const barY = 22;
+    const barW = 180;
+    const barH = 18;
+
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    const fuelColor =
+      fuelRatio > 0.5 ? "#10b981" : fuelRatio > 0.2 ? "#f59e0b" : "#ef4444";
+    if (fuelRatio > 0) {
+      ctx.fillStyle = fuelColor;
+      ctx.beginPath();
+      ctx.roundRect(barX + 2, barY + 2, (barW - 4) * fuelRatio, barH - 4, 3);
+      ctx.fill();
+    }
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 11px monospace";
+    ctx.fillText(
+      `FUEL ${Math.ceil(state.player.fuel)}%`,
+      barX + barW / 2,
+      barY + 13
+    );
 
     // FPS Counter
     ctx.textAlign = "right";
@@ -483,7 +600,7 @@ class Renderer {
     ctx.fillStyle = "#94a3b8";
     ctx.font = "12px monospace";
     ctx.fillText(
-      "Phase 4: Controls Active (W/A/D, Arrows, or Space to Fly) | 5 Levels Planned",
+      "Phase 5: Fuel System & Refill Points Active | W/A/D, Arrows, or Space to Fly",
       centerX,
       this.height - 20
     );
@@ -496,6 +613,9 @@ class Renderer {
     this.drawRacingArena(state.elapsedTime);
     this.drawGroundPlatform();
     this.drawStartAndFinish(state.elapsedTime);
+    state.fuelRefills.forEach((refill) =>
+      refill.draw(this.ctx, state.elapsedTime)
+    );
     state.player.draw(this.ctx);
     this.drawGameScreen(state, levels);
   }
