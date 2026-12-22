@@ -453,6 +453,8 @@ class GameState {
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyR") {
         this.loadLevel(this.currentLevel);
+      } else if (e.code === "KeyN" && this.raceFinished && this.currentLevel < 5) {
+        this.loadLevel(this.currentLevel + 1);
       } else if (e.key >= "1" && e.key <= "5") {
         this.loadLevel(Number(e.key));
       }
@@ -466,29 +468,46 @@ class GameState {
     this.raceFinished = false;
     this.raceTime = 0;
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
-    this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
 
-    this.solids = [
-      // Section 1: Launchpad elevation split
-      new SolidBlock(140, 370, 70, 18, "platform"),
-      new SolidBlock(170, 220, 75, 18, "platform"),
-      // Section 2: Narrow aerial passage
-      new SolidBlock(320, 64, 26, 135, "obstacle"),
-      new SolidBlock(320, 295, 26, 153, "obstacle"),
-      // Section 3: Elevation climb & floating platforms
-      new SolidBlock(460, 350, 70, 18, "platform"),
-      new SolidBlock(500, 120, 24, 95, "obstacle"),
-      new SolidBlock(545, 255, 70, 18, "platform"),
-      // Section 4: Final chicane to Finish
-      new SolidBlock(670, 165, 26, 145, "obstacle"),
-      new SolidBlock(730, 340, 75, 18, "platform"),
-      new SolidBlock(810, 64, 22, 160, "obstacle"),
-    ];
-    this.fuelRefills = [
-      new FuelRefillPoint(275, 250),
-      new FuelRefillPoint(495, 295),
-      new FuelRefillPoint(715, 255),
-    ];
+    if (levelNum === 1) {
+      // Level 1: Easy tutorial racing track
+      this.player.fuelBurnRate = 18;
+      this.solids = [
+        new SolidBlock(150, 380, 95, 18, "platform"),
+        new SolidBlock(360, 330, 95, 18, "platform"),
+        new SolidBlock(485, 385, 24, 63, "obstacle"),
+        new SolidBlock(580, 360, 95, 18, "platform"),
+      ];
+      this.fuelRefills = [
+        new FuelRefillPoint(280, 300),
+        new FuelRefillPoint(495, 250),
+        new FuelRefillPoint(700, 300),
+      ];
+    } else {
+      // Levels 2-5: Challenging racing track with narrow passages & chicanes
+      this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
+      this.solids = [
+        // Section 1: Launchpad elevation split
+        new SolidBlock(140, 370, 70, 18, "platform"),
+        new SolidBlock(170, 220, 75, 18, "platform"),
+        // Section 2: Narrow aerial passage
+        new SolidBlock(320, 64, 26, 135, "obstacle"),
+        new SolidBlock(320, 295, 26, 153, "obstacle"),
+        // Section 3: Elevation climb & floating platforms
+        new SolidBlock(460, 350, 70, 18, "platform"),
+        new SolidBlock(500, 120, 24, 95, "obstacle"),
+        new SolidBlock(545, 255, 70, 18, "platform"),
+        // Section 4: Final chicane to Finish
+        new SolidBlock(670, 165, 26, 145, "obstacle"),
+        new SolidBlock(730, 340, 75, 18, "platform"),
+        new SolidBlock(810, 64, 22, 160, "obstacle"),
+      ];
+      this.fuelRefills = [
+        new FuelRefillPoint(275, 250),
+        new FuelRefillPoint(495, 295),
+        new FuelRefillPoint(715, 255),
+      ];
+    }
     this.checkpoints = [
       new Checkpoint(1, 240),
       new Checkpoint(2, 420),
@@ -850,6 +869,65 @@ class Renderer {
     ctx.restore();
   }
 
+  drawTutorialAndCompletion(state) {
+    const ctx = this.ctx;
+
+    if (state.currentLevel === 1 && !state.raceFinished) {
+      ctx.save();
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(56, 189, 248, 0.9)";
+      ctx.fillText("1. HOLD [W / UP / SPACE] TO FLY", 145, 165);
+      ctx.fillStyle = "rgba(16, 185, 129, 0.9)";
+      ctx.fillText("2. COLLECT [F] FOR FUEL", 280, 270);
+      ctx.fillStyle = "rgba(251, 191, 36, 0.9)";
+      ctx.fillText("3. PASS CHECKPOINTS", 495, 165);
+      ctx.fillStyle = "rgba(244, 114, 182, 0.9)";
+      ctx.fillText("4. REACH FINISH!", 780, 165);
+      ctx.restore();
+    }
+
+    if (state.raceFinished) {
+      const mins = String(Math.floor(state.raceTime / 60)).padStart(2, "0");
+      const secs = (state.raceTime % 60).toFixed(1).padStart(4, "0");
+
+      ctx.save();
+      ctx.fillStyle = "rgba(11, 17, 32, 0.92)";
+      ctx.strokeStyle = "#10b981";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(this.width / 2 - 190, 140, 380, 130, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#10b981";
+      ctx.font = "bold 22px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `LEVEL ${state.currentLevel} COMPLETE!`,
+        this.width / 2,
+        175
+      );
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "bold 13px monospace";
+      ctx.fillText(
+        `SCORE: ${state.score}  |  TIME: ${mins}:${secs}  |  CP: ${state.completedCheckpoints}/${state.checkpoints.length}`,
+        this.width / 2,
+        208
+      );
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "12px monospace";
+      const nextHint =
+        state.currentLevel < 5
+          ? "Press [N] for Next Level  |  Press [R] to Replay"
+          : "All 5 Levels Complete! Press [R] to Replay";
+      ctx.fillText(nextHint, this.width / 2, 242);
+      ctx.restore();
+    }
+  }
+
   render(state, levels) {
     this.clear();
     this.drawSkyBackground(state.elapsedTime);
@@ -863,6 +941,7 @@ class Renderer {
     );
     state.player.draw(this.ctx);
     this.drawGameScreen(state, levels);
+    this.drawTutorialAndCompletion(state);
   }
 }
 
