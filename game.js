@@ -920,6 +920,7 @@ class GameState {
     this.score = 0;
     this.completedCheckpoints = 0;
     this.raceFinished = false;
+    this.scoreBreakdown = null;
     this.raceTime = 0;
     this.hitCooldown = 0;
     this.screenShake = 0;
@@ -1098,7 +1099,7 @@ class GameState {
 
     const isThrusting = this.input.up && this.player.fuel > 0;
     this.sound.setJetpackActive(isThrusting);
-    if (isThrusting && Math.random() < 0.65) {
+    if (isThrusting && this.sparks.length < 60 && Math.random() < 0.65) {
       this.sparks.push({
         x: this.player.x - 12 + (Math.random() - 0.5) * 6,
         y: this.player.y + 14,
@@ -1558,7 +1559,7 @@ class Renderer {
   drawTutorialAndCompletion(state) {
     const ctx = this.ctx;
 
-    if (state.currentLevel === 1 && !state.raceFinished) {
+    if (state.currentLevel === 1 && state.screen === "PLAYING") {
       ctx.save();
       ctx.font = "bold 11px monospace";
       ctx.textAlign = "center";
@@ -1570,59 +1571,6 @@ class Renderer {
       ctx.fillText("3. PASS CHECKPOINTS", 495, 165);
       ctx.fillStyle = "rgba(244, 114, 182, 0.9)";
       ctx.fillText("4. REACH FINISH!", 780, 165);
-      ctx.restore();
-    }
-
-    if (state.raceFinished) {
-      const mins = String(Math.floor(state.raceTime / 60)).padStart(2, "0");
-      const secs = (state.raceTime % 60).toFixed(1).padStart(4, "0");
-
-      ctx.save();
-      const isFinalVictory = state.currentLevel === 5;
-      ctx.fillStyle = "rgba(11, 17, 32, 0.94)";
-      ctx.strokeStyle = isFinalVictory ? "#fbbf24" : "#10b981";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(this.width / 2 - 205, 140, 410, 136, 12);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.textAlign = "center";
-      ctx.fillStyle = isFinalVictory ? "#fbbf24" : "#10b981";
-      ctx.font = "bold 22px system-ui, -apple-system, sans-serif";
-      ctx.fillText(
-        isFinalVictory
-          ? "VICTORY! ALL 5 LEVELS COMPLETE!"
-          : `LEVEL ${state.currentLevel} COMPLETE!`,
-        this.width / 2,
-        176
-      );
-
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = "bold 13px monospace";
-      ctx.fillText(
-        `FINAL SCORE: ${state.score}  |  TIME: ${mins}:${secs}`,
-        this.width / 2,
-        204
-      );
-
-      if (state.scoreBreakdown) {
-        ctx.fillStyle = "#94a3b8";
-        ctx.font = "11px monospace";
-        ctx.fillText(
-          `Time Bonus: +${state.scoreBreakdown.timeBonus}  |  Fuel Bonus: +${state.scoreBreakdown.fuelBonus}`,
-          this.width / 2,
-          224
-        );
-      }
-
-      ctx.fillStyle = "#38bdf8";
-      ctx.font = "12px monospace";
-      const nextHint =
-        state.currentLevel < 5
-          ? "Press [N] for Next Level  |  Press [R] to Replay"
-          : "All 5 Levels Complete! Press [R] to Replay";
-      ctx.fillText(nextHint, this.width / 2, 250);
       ctx.restore();
     }
   }
