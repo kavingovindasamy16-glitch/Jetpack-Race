@@ -297,6 +297,81 @@ class FuelRefillPoint {
 }
 
 /**
+ * Represents a racing checkpoint gate along the track.
+ */
+class Checkpoint {
+  constructor(id, x) {
+    this.id = id;
+    this.x = x;
+    this.completed = false;
+    this.active = false;
+  }
+
+  checkPass(player) {
+    if (!this.active || this.completed) return false;
+    if (Math.abs(player.x - this.x) < 22) {
+      this.completed = true;
+      this.active = false;
+      return true;
+    }
+    return false;
+  }
+
+  draw(ctx, elapsedTime) {
+    ctx.save();
+    const topY = CONFIG.ARENA_TOP_Y + 30;
+    const bottomY = CONFIG.GROUND_Y - 12;
+
+    if (this.completed) {
+      // Completed checkpoint: emerald green
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.75)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(this.x, topY);
+      ctx.lineTo(this.x, bottomY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#10b981";
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`✓ CP${this.id}`, this.x, topY - 8);
+    } else if (this.active) {
+      // Active checkpoint: pulsing amber/gold
+      const pulse = 0.65 + 0.35 * Math.sin(elapsedTime * 5);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(this.x, topY);
+      ctx.lineTo(this.x, bottomY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`▶ CP${this.id}`, this.x, topY - 8);
+    } else {
+      // Upcoming checkpoint: subtle slate
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 8]);
+      ctx.beginPath();
+      ctx.moveTo(this.x, topY);
+      ctx.lineTo(this.x, bottomY);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(148, 163, 184, 0.5)";
+      ctx.font = "11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`CP${this.id}`, this.x, topY - 8);
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
  * Tracks high-level game state and loop diagnostics.
  */
 class GameState {
@@ -304,6 +379,8 @@ class GameState {
     this.screen = "INITIALIZED";
     this.elapsedTime = 0;
     this.fps = 0;
+    this.score = 0;
+    this.completedCheckpoints = 0;
     this.input = input;
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
     this.fuelRefills = [
@@ -311,6 +388,13 @@ class GameState {
       new FuelRefillPoint(500, 240),
       new FuelRefillPoint(710, 330),
     ];
+    this.checkpoints = [
+      new Checkpoint(1, 240),
+      new Checkpoint(2, 420),
+      new Checkpoint(3, 600),
+      new Checkpoint(4, 770),
+    ];
+    this.checkpoints[0].active = true;
   }
 
   update(dt) {
@@ -320,6 +404,16 @@ class GameState {
     }
     this.player.update(dt, this.elapsedTime, this.input);
     this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
+
+    for (let i = 0; i < this.checkpoints.length; i++) {
+      if (this.checkpoints[i].checkPass(this.player)) {
+        this.completedCheckpoints += 1;
+        this.score += 100;
+        if (i + 1 < this.checkpoints.length) {
+          this.checkpoints[i + 1].active = true;
+        }
+      }
+    }
   }
 }
 
@@ -597,10 +691,10 @@ class Renderer {
 
     // Bottom status bar on ground platform
     ctx.textAlign = "center";
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "12px monospace";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "bold 12px monospace";
     ctx.fillText(
-      "Phase 5: Fuel System & Refill Points Active | W/A/D, Arrows, or Space to Fly",
+      `SCORE: ${state.score}  |  CHECKPOINTS: ${state.completedCheckpoints}/${state.checkpoints.length}  |  W/A/D, Arrows, or Space to Fly`,
       centerX,
       this.height - 20
     );
@@ -613,6 +707,7 @@ class Renderer {
     this.drawRacingArena(state.elapsedTime);
     this.drawGroundPlatform();
     this.drawStartAndFinish(state.elapsedTime);
+    state.checkpoints.forEach((cp) => cp.draw(this.ctx, state.elapsedTime));
     state.fuelRefills.forEach((refill) =>
       refill.draw(this.ctx, state.elapsedTime)
     );
