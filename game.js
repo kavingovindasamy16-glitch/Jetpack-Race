@@ -654,29 +654,36 @@ class GameState {
       this.checkpoints[0].active = true;
       return;
     } else {
-      // Level 5: Challenging racing track with narrow passages & chicanes
-      this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
+      // Level 5: Hardest final racing challenge
+      this.player.fuelBurnRate = 45;
       this.solids = [
-        // Section 1: Launchpad elevation split
-        new SolidBlock(140, 370, 70, 18, "platform"),
-        new SolidBlock(170, 220, 75, 18, "platform"),
-        // Section 2: Narrow aerial passage
-        new SolidBlock(320, 64, 26, 135, "obstacle"),
-        new SolidBlock(320, 295, 26, 153, "obstacle"),
-        // Section 3: Elevation climb & floating platforms
-        new SolidBlock(460, 350, 70, 18, "platform"),
-        new SolidBlock(500, 120, 24, 95, "obstacle"),
-        new SolidBlock(545, 255, 70, 18, "platform"),
-        // Section 4: Final chicane to Finish
-        new SolidBlock(670, 165, 26, 145, "obstacle"),
-        new SolidBlock(730, 340, 75, 18, "platform"),
-        new SolidBlock(810, 64, 22, 160, "obstacle"),
+        new SolidBlock(140, 355, 55, 16, "platform", "y", 50, 2.4),
+        new SolidBlock(285, 64, 24, 145, "obstacle"),
+        new SolidBlock(285, 305, 24, 143, "obstacle"),
+        new SolidBlock(435, 285, 55, 16, "platform", "x", 45, 2.6),
+        new SolidBlock(515, 200, 24, 125, "obstacle", "y", 85, 3.0),
+        new SolidBlock(655, 325, 55, 16, "platform", "y", 55, 2.8),
+        new SolidBlock(795, 64, 24, 180, "obstacle"),
+      ];
+      this.hazards = [
+        new Hazard(245, 140, 10, 150, "y", 80, 3.4),
+        new Hazard(395, 230, 85, 10, "x", 45, 3.6),
+        new Hazard(600, 110, 10, 160, "y", 90, 3.8),
+        new Hazard(710, 160, 10, 140, "y", 85, 4.0),
+        new Hazard(825, 200, 10, 165, "y", 75, 4.2),
       ];
       this.fuelRefills = [
-        new FuelRefillPoint(275, 250),
-        new FuelRefillPoint(495, 295),
-        new FuelRefillPoint(715, 255),
+        new FuelRefillPoint(315, 255),
+        new FuelRefillPoint(620, 145),
       ];
+      this.checkpoints = [
+        new Checkpoint(1, 215, 95, 195),
+        new Checkpoint(2, 385, 310, 415),
+        new Checkpoint(3, 565, 95, 195),
+        new Checkpoint(4, 735, 305, 410),
+      ];
+      this.checkpoints[0].active = true;
+      return;
     }
     this.checkpoints = [
       new Checkpoint(1, 240),
@@ -1103,21 +1110,24 @@ class Renderer {
       const secs = (state.raceTime % 60).toFixed(1).padStart(4, "0");
 
       ctx.save();
-      ctx.fillStyle = "rgba(11, 17, 32, 0.92)";
-      ctx.strokeStyle = "#10b981";
-      ctx.lineWidth = 2;
+      const isFinalVictory = state.currentLevel === 5;
+      ctx.fillStyle = "rgba(11, 17, 32, 0.94)";
+      ctx.strokeStyle = isFinalVictory ? "#fbbf24" : "#10b981";
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(this.width / 2 - 190, 140, 380, 130, 12);
+      ctx.roundRect(this.width / 2 - 205, 140, 410, 136, 12);
       ctx.fill();
       ctx.stroke();
 
       ctx.textAlign = "center";
-      ctx.fillStyle = "#10b981";
+      ctx.fillStyle = isFinalVictory ? "#fbbf24" : "#10b981";
       ctx.font = "bold 22px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        `LEVEL ${state.currentLevel} COMPLETE!`,
+        isFinalVictory
+          ? "VICTORY! ALL 5 LEVELS COMPLETE!"
+          : `LEVEL ${state.currentLevel} COMPLETE!`,
         this.width / 2,
-        175
+        176
       );
 
       ctx.fillStyle = "#e2e8f0";
