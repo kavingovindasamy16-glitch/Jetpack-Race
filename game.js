@@ -8,10 +8,14 @@
 
 const CONFIG = Object.freeze({
   TITLE: "JETPACK RACE",
-  SUBTITLE: "2D HTML5 Canvas — Engine Initialized",
+  SUBTITLE: "2D HTML5 Canvas — Futuristic Racing Arena",
   LOGICAL_WIDTH: 960,
   LOGICAL_HEIGHT: 540,
   MAX_DELTA_TIME: 0.05,
+  GROUND_Y: 448,
+  ARENA_TOP_Y: 64,
+  START_X: 84,
+  FINISH_X: 868,
 });
 
 /**
@@ -26,13 +30,204 @@ const PLANNED_LEVELS = Object.freeze([
 ]);
 
 /**
+ * Tracks keyboard input for jetpack flight controls.
+ */
+class InputHandler {
+  constructor() {
+    this.keys = new Set();
+    window.addEventListener("keydown", (e) => {
+      if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(
+          e.code
+        )
+      ) {
+        e.preventDefault();
+      }
+      this.keys.add(e.code);
+    });
+    window.addEventListener("keyup", (e) => {
+      this.keys.delete(e.code);
+    });
+  }
+
+  get left() {
+    return this.keys.has("ArrowLeft") || this.keys.has("KeyA");
+  }
+
+  get right() {
+    return this.keys.has("ArrowRight") || this.keys.has("KeyD");
+  }
+
+  get up() {
+    return (
+      this.keys.has("ArrowUp") ||
+      this.keys.has("KeyW") ||
+      this.keys.has("Space")
+    );
+  }
+}
+
+/**
+ * Represents the 2D jetpack racing player positioned at the starting point.
+ */
+class Player {
+  constructor(x, groundY) {
+    this.baseX = x;
+    this.baseY = groundY - 26;
+    this.x = this.baseX;
+    this.y = this.baseY;
+    this.vx = 0;
+    this.vy = 0;
+    this.tilt = 0;
+    this.flameScale = 0.4;
+
+    // Physics tuning
+    this.gravity = 620;
+    this.thrust = 1280;
+    this.moveAccel = 950;
+    this.maxVx = 280;
+    this.maxVy = 380;
+  }
+
+  update(dt, elapsedTime, input) {
+    // Horizontal movement with smooth acceleration & damping
+    if (input.left && !input.right) {
+      this.vx -= this.moveAccel * dt;
+    } else if (input.right && !input.left) {
+      this.vx += this.moveAccel * dt;
+    } else {
+      this.vx *= Math.pow(0.08, dt);
+      if (Math.abs(this.vx) < 2) this.vx = 0;
+    }
+    this.vx = Math.max(-this.maxVx, Math.min(this.maxVx, this.vx));
+
+    // Vertical movement: gravity + jetpack thrust
+    this.vy += this.gravity * dt;
+    if (input.up) {
+      this.vy -= this.thrust * dt;
+      this.flameScale = 1.0 + Math.abs(Math.sin(elapsedTime * 22)) * 0.55;
+    } else {
+      this.flameScale = 0.25 + Math.abs(Math.sin(elapsedTime * 10)) * 0.15;
+    }
+    this.vy = Math.max(-this.maxVy, Math.min(this.maxVy, this.vy));
+
+    // Integrate position
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Smooth tilt based on horizontal velocity
+    const targetTilt = (this.vx / this.maxVx) * 0.22;
+    this.tilt += (targetTilt - this.tilt) * Math.min(1, dt * 10);
+
+    // Screen & arena boundary limits
+    const minX = 24;
+    const maxX = CONFIG.LOGICAL_WIDTH - 24;
+    const minY = CONFIG.ARENA_TOP_Y + 28;
+    const maxY = CONFIG.GROUND_Y - 26;
+
+    if (this.x < minX) {
+      this.x = minX;
+      this.vx = 0;
+    } else if (this.x > maxX) {
+      this.x = maxX;
+      this.vx = 0;
+    }
+
+    if (this.y < minY) {
+      this.y = minY;
+      if (this.vy < 0) this.vy = 0;
+    } else if (this.y > maxY) {
+      this.y = maxY;
+      if (this.vy > 0) this.vy = 0;
+    }
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.tilt);
+
+    // Jetpack thruster flame (animated)
+    const flameH = 18 * this.flameScale;
+    ctx.fillStyle = "#f97316";
+    ctx.beginPath();
+    ctx.moveTo(-17, 10);
+    ctx.lineTo(-12, 10 + flameH);
+    ctx.lineTo(-7, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#fde047";
+    ctx.beginPath();
+    ctx.moveTo(-15, 10);
+    ctx.lineTo(-12, 10 + flameH * 0.6);
+    ctx.lineTo(-9, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Jetpack unit
+    ctx.fillStyle = "#475569";
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-18, -10, 11, 22, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Jetpack nozzle
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(-16, 10, 7, 4);
+
+    // Racing suit torso
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-7, -12, 16, 24, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Legs (angled for flight)
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-2, 12);
+    ctx.lineTo(-6, 24);
+    ctx.moveTo(4, 12);
+    ctx.lineTo(2, 23);
+    ctx.stroke();
+
+    // Helmet
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.arc(2, -20, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing visor
+    ctx.fillStyle = "#22d3ee";
+    ctx.beginPath();
+    ctx.roundRect(3, -24, 9, 7, 3);
+    ctx.fill();
+
+    // Neon chest accent
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(-2, -6, 6, 3);
+
+    ctx.restore();
+  }
+}
+
+/**
  * Tracks high-level game state and loop diagnostics.
  */
 class GameState {
-  constructor() {
+  constructor(input) {
     this.screen = "INITIALIZED";
     this.elapsedTime = 0;
     this.fps = 0;
+    this.input = input;
+    this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
   }
 
   update(dt) {
@@ -40,6 +235,7 @@ class GameState {
     if (dt > 0) {
       this.fps = Math.round(1 / dt);
     }
+    this.player.update(dt, this.elapsedTime, this.input);
   }
 }
 
@@ -63,32 +259,180 @@ class Renderer {
   }
 
   clear() {
-    this.ctx.fillStyle = "#0f172a";
+    this.ctx.fillStyle = "#060b19";
     this.ctx.fillRect(0, 0, this.width, this.height);
   }
 
-  drawBackgroundGrid(elapsedTime) {
+  drawSkyBackground(elapsedTime) {
     const ctx = this.ctx;
-    const gridSize = 40;
-    const offset = (elapsedTime * 20) % gridSize;
 
+    // Deep futuristic sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, CONFIG.GROUND_Y);
+    skyGrad.addColorStop(0, "#050914");
+    skyGrad.addColorStop(0.55, "#0d1b36");
+    skyGrad.addColorStop(1, "#172a4a");
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, this.width, CONFIG.GROUND_Y);
+
+    // Subtle twinkling stars
     ctx.save();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+    for (let i = 0; i < 45; i++) {
+      const sx = (i * 197 + 31) % this.width;
+      const sy = (i * 89 + 19) % (CONFIG.GROUND_Y - 120);
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(elapsedTime * 1.5 + i));
+      ctx.fillStyle = `rgba(226, 232, 240, ${twinkle.toFixed(2)})`;
+      ctx.fillRect(sx, sy, i % 3 === 0 ? 2 : 1.5, i % 3 === 0 ? 2 : 1.5);
+    }
+    ctx.restore();
+
+    // Distant futuristic skyline silhouettes
+    ctx.save();
+    ctx.fillStyle = "#0b1426";
+    const buildings = [
+      { x: 20, w: 55, h: 110 },
+      { x: 85, w: 40, h: 75 },
+      { x: 140, w: 70, h: 135 },
+      { x: 230, w: 50, h: 90 },
+      { x: 300, w: 80, h: 150 },
+      { x: 405, w: 45, h: 85 },
+      { x: 470, w: 65, h: 125 },
+      { x: 560, w: 55, h: 95 },
+      { x: 640, w: 75, h: 145 },
+      { x: 740, w: 50, h: 100 },
+      { x: 810, w: 65, h: 130 },
+      { x: 890, w: 55, h: 80 },
+    ];
+    buildings.forEach((b) => {
+      const by = CONFIG.GROUND_Y - b.h;
+      ctx.fillRect(b.x, by, b.w, b.h);
+      // Neon roof accent
+      ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.fillRect(b.x + 4, by, b.w - 8, 2);
+      ctx.fillStyle = "#0b1426";
+    });
+    ctx.restore();
+  }
+
+  drawRacingArena(elapsedTime) {
+    const ctx = this.ctx;
+    const gridSize = 48;
+    const offset = (elapsedTime * 18) % gridSize;
+
+    // Subtle arena energy grid
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.07)";
     ctx.lineWidth = 1;
 
     for (let x = -offset; x < this.width; x += gridSize) {
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, this.height);
+      ctx.moveTo(x, CONFIG.ARENA_TOP_Y);
+      ctx.lineTo(x, CONFIG.GROUND_Y);
       ctx.stroke();
     }
 
-    for (let y = 0; y < this.height; y += gridSize) {
+    for (let y = CONFIG.ARENA_TOP_Y; y < CONFIG.GROUND_Y; y += gridSize) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(this.width, y);
       ctx.stroke();
     }
+
+    // Upper arena boundary beam
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, CONFIG.ARENA_TOP_Y);
+    ctx.lineTo(this.width, CONFIG.ARENA_TOP_Y);
+    ctx.stroke();
+
+    // Distance markers along the arena floor
+    ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "center";
+    const markers = ["0m", "250m", "500m", "750m", "1000m"];
+    markers.forEach((label, idx) => {
+      const mx =
+        CONFIG.START_X +
+        ((CONFIG.FINISH_X - CONFIG.START_X) * idx) / (markers.length - 1);
+      ctx.fillText(label, mx, CONFIG.GROUND_Y - 10);
+    });
+    ctx.restore();
+  }
+
+  drawGroundPlatform() {
+    const ctx = this.ctx;
+    const groundHeight = this.height - CONFIG.GROUND_Y;
+
+    // Metallic platform base
+    const groundGrad = ctx.createLinearGradient(0, CONFIG.GROUND_Y, 0, this.height);
+    groundGrad.addColorStop(0, "#1e293b");
+    groundGrad.addColorStop(1, "#090d16");
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, CONFIG.GROUND_Y, this.width, groundHeight);
+
+    // Neon cyan top rail
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(0, CONFIG.GROUND_Y, this.width, 3);
+
+    // Tech panel seams
+    ctx.save();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x < this.width; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, CONFIG.GROUND_Y + 3);
+      ctx.lineTo(x - 16, this.height);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawStartAndFinish(elapsedTime) {
+    const ctx = this.ctx;
+    const pulse = 0.65 + 0.35 * Math.sin(elapsedTime * 3);
+
+    // Starting Point (Launchpad)
+    ctx.save();
+    ctx.fillStyle = "rgba(34, 211, 238, 0.18)";
+    ctx.fillRect(CONFIG.START_X - 28, CONFIG.GROUND_Y - 8, 56, 8);
+    ctx.fillStyle = `rgba(34, 211, 238, ${pulse.toFixed(2)})`;
+    ctx.fillRect(CONFIG.START_X - 22, CONFIG.GROUND_Y - 4, 44, 4);
+
+    // Start pylon
+    ctx.strokeStyle = "#22d3ee";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(CONFIG.START_X - 24, CONFIG.GROUND_Y);
+    ctx.lineTo(CONFIG.START_X - 24, CONFIG.GROUND_Y - 78);
+    ctx.stroke();
+
+    ctx.fillStyle = "#22d3ee";
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("START", CONFIG.START_X, CONFIG.GROUND_Y - 86);
+    ctx.restore();
+
+    // Finish Line (Neon Gate)
+    ctx.save();
+    ctx.strokeStyle = "#f472b6";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(CONFIG.FINISH_X, CONFIG.GROUND_Y);
+    ctx.lineTo(CONFIG.FINISH_X, CONFIG.ARENA_TOP_Y + 24);
+    ctx.stroke();
+
+    // Checkered finish strip
+    const tileSize = 10;
+    for (let y = CONFIG.ARENA_TOP_Y + 28; y < CONFIG.GROUND_Y - 10; y += tileSize) {
+      const isEven = Math.floor(y / tileSize) % 2 === 0;
+      ctx.fillStyle = isEven ? "#f8fafc" : "#ec4899";
+      ctx.fillRect(CONFIG.FINISH_X + 4, y, 8, tileSize);
+    }
+
+    ctx.fillStyle = `rgba(244, 114, 182, ${pulse.toFixed(2)})`;
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("FINISH", CONFIG.FINISH_X + 4, CONFIG.ARENA_TOP_Y + 18);
     ctx.restore();
   }
 
@@ -96,64 +440,63 @@ class Renderer {
     const ctx = this.ctx;
     const centerX = this.width / 2;
 
-    // Title
+    // Top HUD Bar
     ctx.save();
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 46px system-ui, -apple-system, sans-serif";
-    ctx.fillText(CONFIG.TITLE, centerX, 95);
-
-    // Subtitle
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "16px system-ui, -apple-system, sans-serif";
-    ctx.fillText(CONFIG.SUBTITLE, centerX, 130);
-
-    // Planned Levels Card
-    const cardWidth = 460;
-    const cardHeight = 250;
-    const cardX = centerX - cardWidth / 2;
-    const cardY = 165;
-
-    ctx.fillStyle = "rgba(30, 41, 59, 0.85)";
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(cardX, cardY, cardWidth, cardHeight, 10);
-    ctx.fill();
-    ctx.stroke();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(0, 0, this.width, CONFIG.ARENA_TOP_Y);
 
     ctx.textAlign = "left";
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 16px system-ui, -apple-system, sans-serif";
-    ctx.fillText("Planned Playable Levels (5)", cardX + 24, cardY + 34);
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText(CONFIG.TITLE, 24, 34);
 
-    ctx.font = "14px system-ui, -apple-system, sans-serif";
-    levels.forEach((level, index) => {
-      const rowY = cardY + 70 + index * 34;
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+    ctx.fillText(CONFIG.SUBTITLE, 24, 52);
+
+    // 5 Planned Levels Pills in HUD
+    ctx.textAlign = "center";
+    levels.forEach((level, idx) => {
+      const pillX = 430 + idx * 72;
+      const pillY = 20;
+      ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, 64, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+
       ctx.fillStyle = "#cbd5e1";
-      ctx.fillText(level.name, cardX + 24, rowY);
-
-      ctx.textAlign = "right";
-      ctx.fillStyle = "#64748b";
-      ctx.fillText(level.status, cardX + cardWidth - 24, rowY);
-      ctx.textAlign = "left";
+      ctx.font = "bold 11px monospace";
+      ctx.fillText(`LVL ${level.id}`, pillX + 32, pillY + 17);
     });
 
-    // Loop status footer
-    ctx.textAlign = "center";
+    // FPS Counter
+    ctx.textAlign = "right";
     ctx.fillStyle = "#64748b";
-    ctx.font = "13px monospace";
+    ctx.font = "12px monospace";
+    ctx.fillText(`${state.fps} FPS`, this.width - 24, 38);
+
+    // Bottom status bar on ground platform
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "12px monospace";
     ctx.fillText(
-      `Game Loop Active | ${state.fps} FPS | Ready for gameplay development`,
+      "Phase 4: Controls Active (W/A/D, Arrows, or Space to Fly) | 5 Levels Planned",
       centerX,
-      this.height - 36
+      this.height - 20
     );
     ctx.restore();
   }
 
   render(state, levels) {
     this.clear();
-    this.drawBackgroundGrid(state.elapsedTime);
+    this.drawSkyBackground(state.elapsedTime);
+    this.drawRacingArena(state.elapsedTime);
+    this.drawGroundPlatform();
+    this.drawStartAndFinish(state.elapsedTime);
+    state.player.draw(this.ctx);
     this.drawGameScreen(state, levels);
   }
 }
@@ -211,7 +554,8 @@ class JetpackRaceGame {
       throw new Error(`Canvas element #${canvasId} not found.`);
     }
 
-    this.state = new GameState();
+    this.input = new InputHandler();
+    this.state = new GameState(this.input);
     this.renderer = new Renderer(
       canvas,
       CONFIG.LOGICAL_WIDTH,
