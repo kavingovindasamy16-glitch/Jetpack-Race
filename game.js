@@ -126,8 +126,9 @@ class SoundManager {
   }
 
   playCheckpoint() {
-    this.playTone(523.25, 0.12, "sine", 0.09);
-    setTimeout(() => this.playTone(783.99, 0.18, "sine", 0.09), 70);
+    this.playTone(523.25, 0.1, "sine", 0.09);
+    setTimeout(() => this.playTone(659.25, 0.1, "sine", 0.09), 55);
+    setTimeout(() => this.playTone(783.99, 0.18, "sine", 0.09), 110);
   }
 
   playFuelRefill() {
@@ -139,9 +140,10 @@ class SoundManager {
   }
 
   playVictory() {
-    this.playTone(523.25, 0.15, "triangle", 0.1);
-    setTimeout(() => this.playTone(659.25, 0.15, "triangle", 0.1), 110);
-    setTimeout(() => this.playTone(783.99, 0.28, "triangle", 0.11), 220);
+    this.playTone(523.25, 0.14, "triangle", 0.1);
+    setTimeout(() => this.playTone(659.25, 0.14, "triangle", 0.1), 100);
+    setTimeout(() => this.playTone(783.99, 0.14, "triangle", 0.1), 200);
+    setTimeout(() => this.playTone(1046.5, 0.3, "triangle", 0.11), 300);
   }
 }
 
@@ -756,6 +758,10 @@ class GameState {
     this.fps = 0;
     this.currentLevel = 1;
     this.unlockedLevel = 1;
+    this.bestScores = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    this.leaderboard = [];
+    this.transitionAlpha = 0;
+    this.loadProgress();
     this.input = input;
     this.sound = sound;
     this.overlay = document.getElementById("uiOverlay");
@@ -784,6 +790,40 @@ class GameState {
     });
   }
 
+  loadProgress() {
+    try {
+      const raw = localStorage.getItem("jetpack_race_save_v1");
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data.unlockedLevel) {
+        this.unlockedLevel = Math.min(5, Math.max(1, data.unlockedLevel));
+      }
+      if (data.bestScores) {
+        this.bestScores = { ...this.bestScores, ...data.bestScores };
+      }
+      if (Array.isArray(data.leaderboard)) {
+        this.leaderboard = data.leaderboard.slice(0, 5);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
+  saveProgress() {
+    try {
+      localStorage.setItem(
+        "jetpack_race_save_v1",
+        JSON.stringify({
+          unlockedLevel: this.unlockedLevel,
+          bestScores: this.bestScores,
+          leaderboard: this.leaderboard.slice(0, 5),
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   setScreen(screen) {
     this.screen = screen;
     if (screen !== "PLAYING") {
@@ -809,6 +849,12 @@ class GameState {
           unlocked ? "" : "disabled"
         }>LVL ${lvl.id}${unlocked ? "" : " 🔒"}</button>`;
       }).join("");
+      const topHtml = this.leaderboard.length
+        ? `<div style="margin-top:14px;font-size:11px;color:#94a3b8;font-family:monospace">TOP SCORES: ${this.leaderboard
+            .slice(0, 3)
+            .map((e, i) => `#${i + 1} L${e.level}:${e.score}`)
+            .join("  |  ")}</div>`
+        : "";
       this.overlay.innerHTML = `
         <div class="ui-card">
           <h1>JETPACK RACE</h1>
@@ -817,6 +863,7 @@ class GameState {
             <button class="ui-btn primary" id="btnStart">Start Game</button>
           </div>
           <div class="ui-btn-row">${levelBtns}</div>
+          ${topHtml}
         </div>`;
       document
         .getElementById("btnStart")
@@ -924,6 +971,7 @@ class GameState {
     this.raceTime = 0;
     this.hitCooldown = 0;
     this.screenShake = 0;
+    this.transitionAlpha = startPlaying ? 0.85 : 0;
     this.sparks = [];
     this.hazards = [];
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
@@ -1080,6 +1128,9 @@ class GameState {
       this.fps = Math.round(1 / dt);
     }
     if (this.screen !== "PLAYING") return;
+    if (this.transitionAlpha > 0) {
+      this.transitionAlpha = Math.max(0, this.transitionAlpha - dt * 2.4);
+    }
     if (!this.raceFinished) {
       this.raceTime += dt;
     }
@@ -1202,6 +1253,17 @@ class GameState {
       if (this.currentLevel === this.unlockedLevel && this.unlockedLevel < 5) {
         this.unlockedLevel += 1;
       }
+      if (this.score > (this.bestScores[this.currentLevel] || 0)) {
+        this.bestScores[this.currentLevel] = this.score;
+      }
+      this.leaderboard.push({
+        level: this.currentLevel,
+        score: this.score,
+        time: Number(this.raceTime.toFixed(1)),
+      });
+      this.leaderboard.sort((a, b) => b.score - a.score);
+      this.leaderboard = this.leaderboard.slice(0, 5);
+      this.saveProgress();
       this.setScreen(this.currentLevel === 5 ? "VICTORY" : "LEVEL_COMPLETE");
     }
 
@@ -1604,6 +1666,12 @@ class Renderer {
     this.ctx.restore();
     this.drawGameScreen(state, levels);
     this.drawTutorialAndCompletion(state);
+    if (state.transitionAlpha > 0) {
+      this.ctx.fillStyle = `rgba(6, 11, 25, ${state.transitionAlpha.toFixed(
+        2
+      )})`;
+      this.ctx.fillRect(0, 0, this.width, this.height);
+    }
   }
 }
 
