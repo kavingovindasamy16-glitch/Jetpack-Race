@@ -409,12 +409,36 @@ class Checkpoint {
  * Represents a solid platform or obstacle in the racing arena.
  */
 class SolidBlock {
-  constructor(x, y, width, height, type = "platform") {
+  constructor(
+    x,
+    y,
+    width,
+    height,
+    type = "platform",
+    moveAxis = null,
+    moveRange = 0,
+    moveSpeed = 0
+  ) {
+    this.baseX = x;
+    this.baseY = y;
     this.x = x;
     this.y = y;
     this.width = width;
     this.height = height;
     this.type = type;
+    this.moveAxis = moveAxis;
+    this.moveRange = moveRange;
+    this.moveSpeed = moveSpeed;
+  }
+
+  update(elapsedTime) {
+    if (!this.moveAxis || this.moveRange === 0) return;
+    const offset = Math.sin(elapsedTime * this.moveSpeed) * this.moveRange;
+    if (this.moveAxis === "y") {
+      this.y = this.baseY + offset;
+    } else if (this.moveAxis === "x") {
+      this.x = this.baseX + offset;
+    }
   }
 
   draw(ctx) {
@@ -447,16 +471,24 @@ class GameState {
     this.elapsedTime = 0;
     this.fps = 0;
     this.currentLevel = 1;
+    this.unlockedLevel = 1;
     this.input = input;
     this.loadLevel(this.currentLevel);
 
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyR") {
         this.loadLevel(this.currentLevel);
-      } else if (e.code === "KeyN" && this.raceFinished && this.currentLevel < 5) {
+      } else if (
+        e.code === "KeyN" &&
+        this.raceFinished &&
+        this.currentLevel < this.unlockedLevel
+      ) {
         this.loadLevel(this.currentLevel + 1);
       } else if (e.key >= "1" && e.key <= "5") {
-        this.loadLevel(Number(e.key));
+        const targetLevel = Number(e.key);
+        if (targetLevel <= this.unlockedLevel) {
+          this.loadLevel(targetLevel);
+        }
       }
     });
   }
@@ -483,8 +515,24 @@ class GameState {
         new FuelRefillPoint(495, 250),
         new FuelRefillPoint(700, 300),
       ];
+    } else if (levelNum === 2) {
+      // Level 2: Harder track with moving obstacles & limited fuel
+      this.player.fuelBurnRate = 32;
+      this.solids = [
+        new SolidBlock(145, 360, 65, 18, "platform"),
+        new SolidBlock(295, 190, 26, 110, "obstacle", "y", 95, 2.2),
+        new SolidBlock(410, 325, 65, 18, "platform"),
+        new SolidBlock(545, 220, 26, 100, "obstacle", "y", 105, 2.6),
+        new SolidBlock(670, 150, 26, 140, "obstacle"),
+        new SolidBlock(730, 345, 65, 18, "platform"),
+        new SolidBlock(810, 64, 22, 165, "obstacle"),
+      ];
+      this.fuelRefills = [
+        new FuelRefillPoint(310, 145),
+        new FuelRefillPoint(610, 340),
+      ];
     } else {
-      // Levels 2-5: Challenging racing track with narrow passages & chicanes
+      // Levels 3-5: Challenging racing track with narrow passages & chicanes
       this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
       this.solids = [
         // Section 1: Launchpad elevation split
@@ -525,6 +573,7 @@ class GameState {
     if (!this.raceFinished) {
       this.raceTime += dt;
     }
+    this.solids.forEach((solid) => solid.update(this.elapsedTime));
     this.player.update(dt, this.elapsedTime, this.input, this.solids);
     this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
 
@@ -535,6 +584,18 @@ class GameState {
         if (i + 1 < this.checkpoints.length) {
           this.checkpoints[i + 1].active = true;
         }
+      }
+    }
+
+    if (
+      !this.raceFinished &&
+      this.completedCheckpoints === this.checkpoints.length &&
+      this.player.x >= CONFIG.FINISH_X - 10
+    ) {
+      this.raceFinished = true;
+      this.score += 250;
+      if (this.currentLevel === this.unlockedLevel && this.unlockedLevel < 5) {
+        this.unlockedLevel += 1;
       }
     }
   }
@@ -836,17 +897,28 @@ class Renderer {
       const pillX = 648 + idx * 48;
       const pillY = 20;
       const isActive = level.id === state.currentLevel;
+      const isUnlocked = level.id <= state.unlockedLevel;
       ctx.fillStyle = isActive
         ? "rgba(56, 189, 248, 0.25)"
-        : "rgba(30, 41, 59, 0.9)";
-      ctx.strokeStyle = isActive ? "#38bdf8" : "#334155";
+        : isUnlocked
+        ? "rgba(30, 41, 59, 0.9)"
+        : "rgba(15, 23, 42, 0.6)";
+      ctx.strokeStyle = isActive
+        ? "#38bdf8"
+        : isUnlocked
+        ? "#334155"
+        : "#1e293b";
       ctx.lineWidth = isActive ? 1.5 : 1;
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, 42, 24, 5);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isActive ? "#38bdf8" : "#cbd5e1";
+      ctx.fillStyle = isActive
+        ? "#38bdf8"
+        : isUnlocked
+        ? "#cbd5e1"
+        : "#475569";
       ctx.font = "bold 10px monospace";
       ctx.fillText(`L${level.id}`, pillX + 21, pillY + 16);
     });
