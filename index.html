@@ -1,16 +1,22 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Jetpack Race</title>
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <main class="game-shell">
-    <canvas id="gameCanvas" width="960" height="540" aria-label="Jetpack Race Game Canvas"></canvas>
+    <div class="game-container">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Jetpack Race Game Canvas"></canvas>
+      <div id="uiOverlay" class="ui-overlay"></div>
+    </div>
   </main>
 
   <script src="game.js" defer></script>
 </body>
+
 </html>

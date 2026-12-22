@@ -751,36 +751,171 @@ class SolidBlock {
  */
 class GameState {
   constructor(input, sound) {
-    this.screen = "INITIALIZED";
+    this.screen = "MENU";
     this.elapsedTime = 0;
     this.fps = 0;
     this.currentLevel = 1;
     this.unlockedLevel = 1;
     this.input = input;
     this.sound = sound;
-    this.loadLevel(this.currentLevel);
+    this.overlay = document.getElementById("uiOverlay");
+    this.loadLevel(this.currentLevel, false);
 
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyM") {
         this.sound.toggleMute();
-      } else if (e.code === "KeyR") {
-        this.loadLevel(this.currentLevel);
+      } else if (e.code === "KeyP" || e.code === "Escape") {
+        if (this.screen === "PLAYING") this.setScreen("PAUSED");
+        else if (this.screen === "PAUSED") this.setScreen("PLAYING");
+      } else if (e.code === "KeyR" && this.screen !== "MENU") {
+        this.loadLevel(this.currentLevel, true);
       } else if (
         e.code === "KeyN" &&
-        this.raceFinished &&
+        this.screen === "LEVEL_COMPLETE" &&
         this.currentLevel < this.unlockedLevel
       ) {
-        this.loadLevel(this.currentLevel + 1);
-      } else if (e.key >= "1" && e.key <= "5") {
+        this.loadLevel(this.currentLevel + 1, true);
+      } else if (e.key >= "1" && e.key <= "5" && this.screen === "PLAYING") {
         const targetLevel = Number(e.key);
         if (targetLevel <= this.unlockedLevel) {
-          this.loadLevel(targetLevel);
+          this.loadLevel(targetLevel, true);
         }
       }
     });
   }
 
-  loadLevel(levelNum) {
+  setScreen(screen) {
+    this.screen = screen;
+    if (screen !== "PLAYING") {
+      this.sound.setJetpackActive(false);
+    }
+    this.renderOverlay();
+  }
+
+  renderOverlay() {
+    if (!this.overlay) return;
+    if (this.screen === "PLAYING") {
+      this.overlay.innerHTML = `<button class="ui-btn ui-pause-corner" id="btnPause">Pause (P)</button>`;
+      document
+        .getElementById("btnPause")
+        ?.addEventListener("click", () => this.setScreen("PAUSED"));
+      return;
+    }
+
+    if (this.screen === "MENU") {
+      const levelBtns = PLANNED_LEVELS.map((lvl) => {
+        const unlocked = lvl.id <= this.unlockedLevel;
+        return `<button class="ui-btn" data-lvl="${lvl.id}" ${
+          unlocked ? "" : "disabled"
+        }>LVL ${lvl.id}${unlocked ? "" : " 🔒"}</button>`;
+      }).join("");
+      this.overlay.innerHTML = `
+        <div class="ui-card">
+          <h1>JETPACK RACE</h1>
+          <p>Select a level or start your race</p>
+          <div class="ui-btn-row">
+            <button class="ui-btn primary" id="btnStart">Start Game</button>
+          </div>
+          <div class="ui-btn-row">${levelBtns}</div>
+        </div>`;
+      document
+        .getElementById("btnStart")
+        ?.addEventListener("click", () =>
+          this.loadLevel(this.unlockedLevel, true)
+        );
+      this.overlay.querySelectorAll("[data-lvl]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          this.loadLevel(Number(btn.dataset.lvl), true)
+        );
+      });
+      return;
+    }
+
+    if (this.screen === "PAUSED") {
+      this.overlay.innerHTML = `
+        <div class="ui-card">
+          <h1>PAUSED</h1>
+          <p>Level ${this.currentLevel} — Take a breather</p>
+          <div class="ui-btn-row">
+            <button class="ui-btn primary" id="btnResume">Resume</button>
+            <button class="ui-btn" id="btnRestart">Restart</button>
+            <button class="ui-btn" id="btnMenu">Main Menu</button>
+          </div>
+        </div>`;
+      document
+        .getElementById("btnResume")
+        ?.addEventListener("click", () => this.setScreen("PLAYING"));
+      document
+        .getElementById("btnRestart")
+        ?.addEventListener("click", () =>
+          this.loadLevel(this.currentLevel, true)
+        );
+      document
+        .getElementById("btnMenu")
+        ?.addEventListener("click", () => this.setScreen("MENU"));
+      return;
+    }
+
+    if (this.screen === "GAME_OVER") {
+      this.overlay.innerHTML = `
+        <div class="ui-card" style="border-color:#ef4444">
+          <h1 style="color:#ef4444">GAME OVER</h1>
+          <p>Out of fuel! Score: ${this.score}</p>
+          <div class="ui-btn-row">
+            <button class="ui-btn primary" id="btnRestart">Restart</button>
+            <button class="ui-btn" id="btnMenu">Main Menu</button>
+          </div>
+        </div>`;
+      document
+        .getElementById("btnRestart")
+        ?.addEventListener("click", () =>
+          this.loadLevel(this.currentLevel, true)
+        );
+      document
+        .getElementById("btnMenu")
+        ?.addEventListener("click", () => this.setScreen("MENU"));
+      return;
+    }
+
+    if (this.screen === "LEVEL_COMPLETE" || this.screen === "VICTORY") {
+      const isVictory = this.screen === "VICTORY";
+      const mins = String(Math.floor(this.raceTime / 60)).padStart(2, "0");
+      const secs = (this.raceTime % 60).toFixed(1).padStart(4, "0");
+      this.overlay.innerHTML = `
+        <div class="ui-card" style="border-color:${
+          isVictory ? "#fbbf24" : "#10b981"
+        }">
+          <h1 style="color:${isVictory ? "#fbbf24" : "#10b981"}">${
+        isVictory ? "VICTORY!" : `LEVEL ${this.currentLevel} COMPLETE!`
+      }</h1>
+          <p>Score: ${this.score} | Time: ${mins}:${secs}</p>
+          <div class="ui-btn-row">
+            ${
+              !isVictory
+                ? `<button class="ui-btn primary" id="btnNext">Next Level</button>`
+                : ""
+            }
+            <button class="ui-btn" id="btnRestart">Restart</button>
+            <button class="ui-btn" id="btnMenu">Main Menu</button>
+          </div>
+        </div>`;
+      document
+        .getElementById("btnNext")
+        ?.addEventListener("click", () =>
+          this.loadLevel(this.currentLevel + 1, true)
+        );
+      document
+        .getElementById("btnRestart")
+        ?.addEventListener("click", () =>
+          this.loadLevel(this.currentLevel, true)
+        );
+      document
+        .getElementById("btnMenu")
+        ?.addEventListener("click", () => this.setScreen("MENU"));
+    }
+  }
+
+  loadLevel(levelNum, startPlaying = true) {
     this.currentLevel = levelNum;
     this.score = 0;
     this.completedCheckpoints = 0;
@@ -935,6 +1070,7 @@ class GameState {
       new Checkpoint(4, 770),
     ];
     this.checkpoints[0].active = true;
+    this.setScreen(startPlaying ? "PLAYING" : "MENU");
   }
 
   update(dt) {
@@ -942,6 +1078,7 @@ class GameState {
     if (dt > 0) {
       this.fps = Math.round(1 / dt);
     }
+    if (this.screen !== "PLAYING") return;
     if (!this.raceFinished) {
       this.raceTime += dt;
     }
@@ -1064,6 +1201,16 @@ class GameState {
       if (this.currentLevel === this.unlockedLevel && this.unlockedLevel < 5) {
         this.unlockedLevel += 1;
       }
+      this.setScreen(this.currentLevel === 5 ? "VICTORY" : "LEVEL_COMPLETE");
+    }
+
+    if (
+      !this.raceFinished &&
+      this.player.fuel <= 0 &&
+      this.player.y >= CONFIG.GROUND_Y - this.player.halfH - 1 &&
+      Math.abs(this.player.vy) < 5
+    ) {
+      this.setScreen("GAME_OVER");
     }
   }
 }
