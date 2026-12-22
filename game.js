@@ -883,7 +883,17 @@ class GameState {
       this.player.x >= CONFIG.FINISH_X - 10
     ) {
       this.raceFinished = true;
-      this.score += 250;
+      const parTime = 25 + this.currentLevel * 3;
+      const timeBonus = Math.max(0, Math.round((parTime - this.raceTime) * 15));
+      const fuelBonus = Math.round(this.player.fuel * 3);
+      const finishBonus = 250;
+      this.score += finishBonus + timeBonus + fuelBonus;
+      this.scoreBreakdown = {
+        timeBonus,
+        fuelBonus,
+        finishBonus,
+        total: this.score,
+      };
       if (this.currentLevel === this.unlockedLevel && this.unlockedLevel < 5) {
         this.unlockedLevel += 1;
       }
@@ -1277,10 +1287,20 @@ class Renderer {
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "bold 13px monospace";
       ctx.fillText(
-        `SCORE: ${state.score}  |  TIME: ${mins}:${secs}  |  CP: ${state.completedCheckpoints}/${state.checkpoints.length}`,
+        `FINAL SCORE: ${state.score}  |  TIME: ${mins}:${secs}`,
         this.width / 2,
-        208
+        204
       );
+
+      if (state.scoreBreakdown) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "11px monospace";
+        ctx.fillText(
+          `Time Bonus: +${state.scoreBreakdown.timeBonus}  |  Fuel Bonus: +${state.scoreBreakdown.fuelBonus}`,
+          this.width / 2,
+          224
+        );
+      }
 
       ctx.fillStyle = "#38bdf8";
       ctx.font = "12px monospace";
@@ -1288,7 +1308,7 @@ class Renderer {
         state.currentLevel < 5
           ? "Press [N] for Next Level  |  Press [R] to Replay"
           : "All 5 Levels Complete! Press [R] to Replay";
-      ctx.fillText(nextHint, this.width / 2, 242);
+      ctx.fillText(nextHint, this.width / 2, 250);
       ctx.restore();
     }
   }
