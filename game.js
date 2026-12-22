@@ -412,7 +412,7 @@ class Checkpoint {
 }
 
 /**
- * Represents a dangerous laser barrier or moving hazard.
+ * Represents a dangerous laser barrier, rotating barrier, or timed hazard.
  */
 class Hazard {
   constructor(
@@ -422,7 +422,8 @@ class Hazard {
     height,
     moveAxis = null,
     moveRange = 0,
-    moveSpeed = 0
+    moveSpeed = 0,
+    options = {}
   ) {
     this.baseX = x;
     this.baseY = y;
@@ -433,19 +434,71 @@ class Hazard {
     this.moveAxis = moveAxis;
     this.moveRange = moveRange;
     this.moveSpeed = moveSpeed;
+
+    // Rotating barrier options
+    this.isRotating = Boolean(options.isRotating);
+    this.rotSpeed = options.rotSpeed || 0;
+    this.angle = options.angle || 0;
+
+    // Timed laser pattern options
+    this.cyclePeriod = options.cyclePeriod || 0;
+    this.activeDuration = options.activeDuration || 0;
+    this.phaseOffset = options.phaseOffset || 0;
+    this.isActiveNow = true;
+    this.isWarningNow = false;
   }
 
   update(elapsedTime) {
-    if (!this.moveAxis || this.moveRange === 0) return;
-    const offset = Math.sin(elapsedTime * this.moveSpeed) * this.moveRange;
-    if (this.moveAxis === "y") {
-      this.y = this.baseY + offset;
-    } else if (this.moveAxis === "x") {
-      this.x = this.baseX + offset;
+    if (this.moveAxis && this.moveRange !== 0) {
+      const offset = Math.sin(elapsedTime * this.moveSpeed) * this.moveRange;
+      if (this.moveAxis === "y") {
+        this.y = this.baseY + offset;
+      } else if (this.moveAxis === "x") {
+        this.x = this.baseX + offset;
+      }
+    }
+
+    if (this.isRotating) {
+      this.angle = elapsedTime * this.rotSpeed;
+    }
+
+    if (this.cyclePeriod > 0) {
+      const t = (elapsedTime + this.phaseOffset) % this.cyclePeriod;
+      const warnStart = Math.max(0, this.cyclePeriod - this.activeDuration - 0.75);
+      if (t >= this.cyclePeriod - this.activeDuration) {
+        this.isActiveNow = true;
+        this.isWarningNow = false;
+      } else if (t >= warnStart) {
+        this.isActiveNow = false;
+        this.isWarningNow = true;
+      } else {
+        this.isActiveNow = false;
+        this.isWarningNow = false;
+      }
+    } else {
+      this.isActiveNow = true;
+      this.isWarningNow = false;
     }
   }
 
   checkHit(player) {
+    if (!this.isActiveNow) return false;
+
+    if (this.isRotating) {
+      const cx = this.x + this.width / 2;
+      const cy = this.y + this.height / 2;
+      const dx = player.x - cx;
+      const dy = player.y - cy;
+      const cos = Math.cos(-this.angle);
+      const sin = Math.sin(-this.angle);
+      const localX = dx * cos - dy * sin;
+      const localY = dx * sin + dy * cos;
+      return (
+        Math.abs(localX) < this.width / 2 + player.halfW * 0.75 &&
+        Math.abs(localY) < this.height / 2 + player.halfH * 0.75
+      );
+    }
+
     return (
       player.x + player.halfW > this.x &&
       player.x - player.halfW < this.x + this.width &&
@@ -456,6 +509,53 @@ class Hazard {
 
   draw(ctx, elapsedTime) {
     ctx.save();
+    const cx = this.x + this.width / 2;
+    const cy = this.y + this.height / 2;
+
+    if (this.isRotating) {
+      ctx.translate(cx, cy);
+      ctx.rotate(this.angle);
+      ctx.fillStyle = "rgba(239, 68, 68, 0.3)";
+      ctx.fillRect(
+        -this.width / 2 - 3,
+        -this.height / 2 - 3,
+        this.width + 6,
+        this.height + 6
+      );
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+      ctx.fillStyle = "#fecaca";
+      ctx.fillRect(-this.width / 2, -1.5, this.width, 3);
+      ctx.fillStyle = "#f8fafc";
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (this.isWarningNow) {
+      const blink = 0.4 + 0.6 * Math.abs(Math.sin(elapsedTime * 16));
+      ctx.strokeStyle = `rgba(251, 191, 36, ${blink.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.strokeRect(this.x, this.y, this.width, this.height);
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("!", cx, this.y - 6);
+      ctx.restore();
+      return;
+    }
+
+    if (!this.isActiveNow) {
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(this.x, this.y, this.width, this.height);
+      ctx.restore();
+      return;
+    }
+
     const pulse = 0.7 + 0.3 * Math.sin(elapsedTime * 12);
     ctx.fillStyle = `rgba(239, 68, 68, ${(0.35 * pulse).toFixed(2)})`;
     ctx.fillRect(this.x - 3, this.y - 3, this.width + 6, this.height + 6);
@@ -463,7 +563,6 @@ class Hazard {
     ctx.fillStyle = "#ef4444";
     ctx.fillRect(this.x, this.y, this.width, this.height);
 
-    // Bright laser core
     ctx.fillStyle = "#fecaca";
     if (this.width < this.height) {
       ctx.fillRect(this.x + this.width / 2 - 1.5, this.y, 3, this.height);
@@ -569,6 +668,8 @@ class GameState {
     this.raceFinished = false;
     this.raceTime = 0;
     this.hitCooldown = 0;
+    this.screenShake = 0;
+    this.sparks = [];
     this.hazards = [];
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
 
@@ -586,6 +687,12 @@ class GameState {
         new FuelRefillPoint(495, 250),
         new FuelRefillPoint(700, 300),
       ];
+      this.hazards = [
+        new Hazard(493, 120, 8, 120, null, 0, 0, {
+          cyclePeriod: 4.0,
+          activeDuration: 1.4,
+        }),
+      ];
     } else if (levelNum === 2) {
       // Level 2: Harder track with moving obstacles & limited fuel
       this.player.fuelBurnRate = 32;
@@ -602,6 +709,12 @@ class GameState {
         new FuelRefillPoint(310, 145),
         new FuelRefillPoint(610, 340),
       ];
+      this.hazards = [
+        new Hazard(455, 200, 85, 10, null, 0, 0, {
+          isRotating: true,
+          rotSpeed: 1.4,
+        }),
+      ];
     } else if (levelNum === 3) {
       // Level 3: Difficult track with narrow passages, moving platforms, and high/low checkpoints
       this.player.fuelBurnRate = 36;
@@ -617,6 +730,17 @@ class GameState {
       this.fuelRefills = [
         new FuelRefillPoint(302, 255),
         new FuelRefillPoint(572, 115),
+      ];
+      this.hazards = [
+        new Hazard(455, 175, 90, 10, null, 0, 0, {
+          isRotating: true,
+          rotSpeed: 1.9,
+        }),
+        new Hazard(710, 110, 8, 130, null, 0, 0, {
+          cyclePeriod: 3.2,
+          activeDuration: 1.4,
+          phaseOffset: 1.0,
+        }),
       ];
       this.checkpoints = [
         new Checkpoint(1, 230, 85, 210),
@@ -705,6 +829,15 @@ class GameState {
     if (this.hitCooldown > 0) {
       this.hitCooldown = Math.max(0, this.hitCooldown - dt);
     }
+    if (this.screenShake > 0) {
+      this.screenShake = Math.max(0, this.screenShake - dt);
+    }
+    this.sparks = this.sparks.filter((s) => {
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      return s.life > 0;
+    });
     this.solids.forEach((solid) => solid.update(this.elapsedTime));
     this.hazards.forEach((hazard) => hazard.update(this.elapsedTime));
     this.player.update(dt, this.elapsedTime, this.input, this.solids);
@@ -718,6 +851,17 @@ class GameState {
           this.player.vx = -160;
           this.player.vy = -120;
           this.hitCooldown = 0.8;
+          this.screenShake = 0.22;
+          for (let i = 0; i < 12; i++) {
+            const ang = (Math.PI * 2 * i) / 12;
+            this.sparks.push({
+              x: this.player.x,
+              y: this.player.y,
+              vx: Math.cos(ang) * 140,
+              vy: Math.sin(ang) * 140,
+              life: 0.35,
+            });
+          }
           break;
         }
       }
@@ -1151,6 +1295,14 @@ class Renderer {
 
   render(state, levels) {
     this.clear();
+    this.ctx.save();
+    if (state.screenShake > 0) {
+      const mag = 5 * (state.screenShake / 0.22);
+      this.ctx.translate(
+        (Math.random() - 0.5) * mag * 2,
+        (Math.random() - 0.5) * mag * 2
+      );
+    }
     this.drawSkyBackground(state.elapsedTime);
     this.drawRacingArena(state.elapsedTime);
     this.drawGroundPlatform();
@@ -1161,7 +1313,12 @@ class Renderer {
     state.fuelRefills.forEach((refill) =>
       refill.draw(this.ctx, state.elapsedTime)
     );
+    state.sparks.forEach((s) => {
+      this.ctx.fillStyle = `rgba(251, 146, 60, ${(s.life / 0.35).toFixed(2)})`;
+      this.ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
+    });
     state.player.draw(this.ctx);
+    this.ctx.restore();
     this.drawGameScreen(state, levels);
     this.drawTutorialAndCompletion(state);
   }
