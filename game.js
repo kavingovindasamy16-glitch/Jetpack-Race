@@ -464,6 +464,7 @@ class GameState {
     this.score = 0;
     this.completedCheckpoints = 0;
     this.raceFinished = false;
+    this.raceTime = 0;
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
     this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
 
@@ -501,6 +502,9 @@ class GameState {
     this.elapsedTime += dt;
     if (dt > 0) {
       this.fps = Math.round(1 / dt);
+    }
+    if (!this.raceFinished) {
+      this.raceTime += dt;
     }
     this.player.update(dt, this.elapsedTime, this.input, this.solids);
     this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
@@ -720,51 +724,37 @@ class Renderer {
 
     // Top HUD Bar
     ctx.save();
-    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillStyle = "rgba(11, 17, 32, 0.9)";
     ctx.fillRect(0, 0, this.width, CONFIG.ARENA_TOP_Y);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, CONFIG.ARENA_TOP_Y);
+    ctx.lineTo(this.width, CONFIG.ARENA_TOP_Y);
+    ctx.stroke();
 
+    // Title & Current Level
     ctx.textAlign = "left";
     ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 22px system-ui, -apple-system, sans-serif";
-    ctx.fillText(CONFIG.TITLE, 24, 34);
+    ctx.font = "bold 18px system-ui, -apple-system, sans-serif";
+    ctx.fillText(CONFIG.TITLE, 18, 28);
 
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "12px system-ui, -apple-system, sans-serif";
-    ctx.fillText(CONFIG.SUBTITLE, 24, 52);
-
-    // 5 Planned Levels Pills in HUD
-    ctx.textAlign = "center";
-    levels.forEach((level, idx) => {
-      const pillX = 480 + idx * 70;
-      const pillY = 20;
-      const isActive = level.id === state.currentLevel;
-      ctx.fillStyle = isActive
-        ? "rgba(56, 189, 248, 0.25)"
-        : "rgba(30, 41, 59, 0.9)";
-      ctx.strokeStyle = isActive ? "#38bdf8" : "#334155";
-      ctx.lineWidth = isActive ? 1.5 : 1;
-      ctx.beginPath();
-      ctx.roundRect(pillX, pillY, 62, 26, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = isActive ? "#38bdf8" : "#cbd5e1";
-      ctx.font = "bold 11px monospace";
-      ctx.fillText(`LVL ${level.id}`, pillX + 31, pillY + 17);
-    });
+    ctx.font = "bold 11px monospace";
+    ctx.fillText(`LEVEL ${state.currentLevel} / ${levels.length}`, 18, 48);
 
     // Fuel Bar in HUD
     const fuelRatio = state.player.fuel / state.player.maxFuel;
-    const barX = 270;
-    const barY = 22;
-    const barW = 180;
-    const barH = 18;
+    const barX = 165;
+    const barY = 21;
+    const barW = 145;
+    const barH = 22;
 
     ctx.fillStyle = "#1e293b";
     ctx.strokeStyle = "#334155";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, 5);
+    ctx.roundRect(barX, barY, barW, barH, 6);
     ctx.fill();
     ctx.stroke();
 
@@ -773,7 +763,7 @@ class Renderer {
     if (fuelRatio > 0) {
       ctx.fillStyle = fuelColor;
       ctx.beginPath();
-      ctx.roundRect(barX + 2, barY + 2, (barW - 4) * fuelRatio, barH - 4, 3);
+      ctx.roundRect(barX + 2, barY + 2, (barW - 4) * fuelRatio, barH - 4, 4);
       ctx.fill();
     }
 
@@ -783,21 +773,77 @@ class Renderer {
     ctx.fillText(
       `FUEL ${Math.ceil(state.player.fuel)}%`,
       barX + barW / 2,
-      barY + 13
+      barY + 15
     );
+
+    // Telemetry Cards: Timer, Score, Checkpoints, Speed
+    const mins = String(Math.floor(state.raceTime / 60)).padStart(2, "0");
+    const secs = (state.raceTime % 60).toFixed(1).padStart(4, "0");
+    const speed = Math.round(Math.hypot(state.player.vx, state.player.vy));
+
+    const telemetry = [
+      { label: "TIME", value: `${mins}:${secs}`, color: "#38bdf8" },
+      { label: "SCORE", value: `${state.score}`, color: "#fbbf24" },
+      {
+        label: "CP",
+        value: `${state.completedCheckpoints}/${state.checkpoints.length}`,
+        color: "#10b981",
+      },
+      { label: "SPEED", value: `${speed}`, color: "#c084fc" },
+    ];
+
+    telemetry.forEach((item, idx) => {
+      const cardX = 326 + idx * 78;
+      const cardY = 14;
+      ctx.fillStyle = "rgba(30, 41, 59, 0.85)";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(cardX, cardY, 72, 36, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "9px monospace";
+      ctx.fillText(item.label, cardX + 36, cardY + 12);
+
+      ctx.fillStyle = item.color;
+      ctx.font = "bold 12px monospace";
+      ctx.fillText(item.value, cardX + 36, cardY + 28);
+    });
+
+    // 5 Level Pills in HUD
+    levels.forEach((level, idx) => {
+      const pillX = 648 + idx * 48;
+      const pillY = 20;
+      const isActive = level.id === state.currentLevel;
+      ctx.fillStyle = isActive
+        ? "rgba(56, 189, 248, 0.25)"
+        : "rgba(30, 41, 59, 0.9)";
+      ctx.strokeStyle = isActive ? "#38bdf8" : "#334155";
+      ctx.lineWidth = isActive ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, 42, 24, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isActive ? "#38bdf8" : "#cbd5e1";
+      ctx.font = "bold 10px monospace";
+      ctx.fillText(`L${level.id}`, pillX + 21, pillY + 16);
+    });
 
     // FPS Counter
     ctx.textAlign = "right";
     ctx.fillStyle = "#64748b";
-    ctx.font = "12px monospace";
-    ctx.fillText(`${state.fps} FPS`, this.width - 24, 38);
+    ctx.font = "11px monospace";
+    ctx.fillText(`${state.fps} FPS`, this.width - 14, 36);
 
     // Bottom status bar on ground platform
     ctx.textAlign = "center";
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 12px monospace";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "12px monospace";
     ctx.fillText(
-      `LVL ${state.currentLevel}/5  |  SCORE: ${state.score}  |  CP: ${state.completedCheckpoints}/${state.checkpoints.length}  |  1-5: Level  |  R: Restart`,
+      "W/A/D, Arrows, or Space: Fly  |  1-5: Switch Level  |  R: Restart",
       centerX,
       this.height - 20
     );
