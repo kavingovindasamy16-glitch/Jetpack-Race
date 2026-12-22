@@ -446,20 +446,47 @@ class GameState {
     this.screen = "INITIALIZED";
     this.elapsedTime = 0;
     this.fps = 0;
+    this.currentLevel = 1;
+    this.input = input;
+    this.loadLevel(this.currentLevel);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyR") {
+        this.loadLevel(this.currentLevel);
+      } else if (e.key >= "1" && e.key <= "5") {
+        this.loadLevel(Number(e.key));
+      }
+    });
+  }
+
+  loadLevel(levelNum) {
+    this.currentLevel = levelNum;
     this.score = 0;
     this.completedCheckpoints = 0;
-    this.input = input;
+    this.raceFinished = false;
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
+    this.player.fuelBurnRate = 24 + (levelNum - 1) * 4;
+
     this.solids = [
-      new SolidBlock(155, 355, 75, 20, "platform"),
-      new SolidBlock(330, 210, 26, 130, "obstacle"),
-      new SolidBlock(465, 330, 85, 20, "platform"),
-      new SolidBlock(655, 195, 26, 130, "obstacle"),
+      // Section 1: Launchpad elevation split
+      new SolidBlock(140, 370, 70, 18, "platform"),
+      new SolidBlock(170, 220, 75, 18, "platform"),
+      // Section 2: Narrow aerial passage
+      new SolidBlock(320, 64, 26, 135, "obstacle"),
+      new SolidBlock(320, 295, 26, 153, "obstacle"),
+      // Section 3: Elevation climb & floating platforms
+      new SolidBlock(460, 350, 70, 18, "platform"),
+      new SolidBlock(500, 120, 24, 95, "obstacle"),
+      new SolidBlock(545, 255, 70, 18, "platform"),
+      // Section 4: Final chicane to Finish
+      new SolidBlock(670, 165, 26, 145, "obstacle"),
+      new SolidBlock(730, 340, 75, 18, "platform"),
+      new SolidBlock(810, 64, 22, 160, "obstacle"),
     ];
     this.fuelRefills = [
-      new FuelRefillPoint(290, 330),
-      new FuelRefillPoint(500, 240),
-      new FuelRefillPoint(710, 330),
+      new FuelRefillPoint(275, 250),
+      new FuelRefillPoint(495, 295),
+      new FuelRefillPoint(715, 255),
     ];
     this.checkpoints = [
       new Checkpoint(1, 240),
@@ -710,15 +737,18 @@ class Renderer {
     levels.forEach((level, idx) => {
       const pillX = 480 + idx * 70;
       const pillY = 20;
-      ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
-      ctx.strokeStyle = "#334155";
-      ctx.lineWidth = 1;
+      const isActive = level.id === state.currentLevel;
+      ctx.fillStyle = isActive
+        ? "rgba(56, 189, 248, 0.25)"
+        : "rgba(30, 41, 59, 0.9)";
+      ctx.strokeStyle = isActive ? "#38bdf8" : "#334155";
+      ctx.lineWidth = isActive ? 1.5 : 1;
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, 62, 26, 6);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#cbd5e1";
+      ctx.fillStyle = isActive ? "#38bdf8" : "#cbd5e1";
       ctx.font = "bold 11px monospace";
       ctx.fillText(`LVL ${level.id}`, pillX + 31, pillY + 17);
     });
@@ -767,7 +797,7 @@ class Renderer {
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "bold 12px monospace";
     ctx.fillText(
-      `SCORE: ${state.score}  |  CHECKPOINTS: ${state.completedCheckpoints}/${state.checkpoints.length}  |  W/A/D, Arrows, or Space to Fly`,
+      `LVL ${state.currentLevel}/5  |  SCORE: ${state.score}  |  CP: ${state.completedCheckpoints}/${state.checkpoints.length}  |  1-5: Level  |  R: Restart`,
       centerX,
       this.height - 20
     );
