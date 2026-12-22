@@ -82,6 +82,8 @@ class Player {
     this.flameScale = 0.4;
 
     // Physics tuning
+    this.halfW = 16;
+    this.halfH = 26;
     this.gravity = 620;
     this.thrust = 1280;
     this.moveAccel = 950;
@@ -94,7 +96,7 @@ class Player {
     this.fuelBurnRate = 28;
   }
 
-  update(dt, elapsedTime, input) {
+  update(dt, elapsedTime, input, solids = []) {
     // Horizontal movement with smooth acceleration & damping
     if (input.left && !input.right) {
       this.vx -= this.moveAccel * dt;
@@ -120,9 +122,41 @@ class Player {
     }
     this.vy = Math.max(-this.maxVy, Math.min(this.maxVy, this.vy));
 
-    // Integrate position
+    // Integrate X and resolve horizontal solid collisions
     this.x += this.vx * dt;
+    for (const s of solids) {
+      if (
+        this.x + this.halfW > s.x &&
+        this.x - this.halfW < s.x + s.width &&
+        this.y + this.halfH > s.y &&
+        this.y - this.halfH < s.y + s.height
+      ) {
+        if (this.vx > 0) {
+          this.x = s.x - this.halfW;
+        } else if (this.vx < 0) {
+          this.x = s.x + s.width + this.halfW;
+        }
+        this.vx = 0;
+      }
+    }
+
+    // Integrate Y and resolve vertical solid collisions
     this.y += this.vy * dt;
+    for (const s of solids) {
+      if (
+        this.x + this.halfW > s.x &&
+        this.x - this.halfW < s.x + s.width &&
+        this.y + this.halfH > s.y &&
+        this.y - this.halfH < s.y + s.height
+      ) {
+        if (this.vy > 0) {
+          this.y = s.y - this.halfH;
+        } else if (this.vy < 0) {
+          this.y = s.y + s.height + this.halfH;
+        }
+        this.vy = 0;
+      }
+    }
 
     // Smooth tilt based on horizontal velocity
     const targetTilt = (this.vx / this.maxVx) * 0.22;
@@ -132,7 +166,7 @@ class Player {
     const minX = 24;
     const maxX = CONFIG.LOGICAL_WIDTH - 24;
     const minY = CONFIG.ARENA_TOP_Y + 28;
-    const maxY = CONFIG.GROUND_Y - 26;
+    const maxY = CONFIG.GROUND_Y - this.halfH;
 
     if (this.x < minX) {
       this.x = minX;
@@ -372,6 +406,39 @@ class Checkpoint {
 }
 
 /**
+ * Represents a solid platform or obstacle in the racing arena.
+ */
+class SolidBlock {
+  constructor(x, y, width, height, type = "platform") {
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.type = type;
+  }
+
+  draw(ctx) {
+    ctx.save();
+    const isObstacle = this.type === "obstacle";
+    ctx.fillStyle = isObstacle ? "#311b2c" : "#1e293b";
+    ctx.strokeStyle = isObstacle ? "#f43f5e" : "#38bdf8";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.roundRect(this.x, this.y, this.width, this.height, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Accent stripe
+    ctx.fillStyle = isObstacle
+      ? "rgba(244, 63, 94, 0.35)"
+      : "rgba(56, 189, 248, 0.25)";
+    ctx.fillRect(this.x + 3, this.y + 3, this.width - 6, 4);
+    ctx.restore();
+  }
+}
+
+/**
  * Tracks high-level game state and loop diagnostics.
  */
 class GameState {
@@ -383,6 +450,12 @@ class GameState {
     this.completedCheckpoints = 0;
     this.input = input;
     this.player = new Player(CONFIG.START_X, CONFIG.GROUND_Y);
+    this.solids = [
+      new SolidBlock(155, 355, 75, 20, "platform"),
+      new SolidBlock(330, 210, 26, 130, "obstacle"),
+      new SolidBlock(465, 330, 85, 20, "platform"),
+      new SolidBlock(655, 195, 26, 130, "obstacle"),
+    ];
     this.fuelRefills = [
       new FuelRefillPoint(290, 330),
       new FuelRefillPoint(500, 240),
@@ -402,7 +475,7 @@ class GameState {
     if (dt > 0) {
       this.fps = Math.round(1 / dt);
     }
-    this.player.update(dt, this.elapsedTime, this.input);
+    this.player.update(dt, this.elapsedTime, this.input, this.solids);
     this.fuelRefills.forEach((refill) => refill.update(dt, this.player));
 
     for (let i = 0; i < this.checkpoints.length; i++) {
@@ -708,6 +781,7 @@ class Renderer {
     this.drawGroundPlatform();
     this.drawStartAndFinish(state.elapsedTime);
     state.checkpoints.forEach((cp) => cp.draw(this.ctx, state.elapsedTime));
+    state.solids.forEach((solid) => solid.draw(this.ctx));
     state.fuelRefills.forEach((refill) =>
       refill.draw(this.ctx, state.elapsedTime)
     );
