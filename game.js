@@ -1051,8 +1051,6 @@ class GameState {
         new Checkpoint(3, 615, 85, 210),
         new Checkpoint(4, 755, 290, 435),
       ];
-      this.checkpoints[0].active = true;
-      return;
     } else if (levelNum === 4) {
       // Level 4: Dangerous laser barriers, moving hazards, and difficult flying paths
       this.player.fuelBurnRate = 40;
@@ -1078,8 +1076,6 @@ class GameState {
         new Checkpoint(3, 580, 90, 200),
         new Checkpoint(4, 745, 285, 425),
       ];
-      this.checkpoints[0].active = true;
-      return;
     } else {
       // Level 5: Hardest final racing challenge
       this.player.fuelBurnRate = 45;
@@ -1109,15 +1105,15 @@ class GameState {
         new Checkpoint(3, 565, 95, 195),
         new Checkpoint(4, 735, 305, 410),
       ];
-      this.checkpoints[0].active = true;
-      return;
     }
-    this.checkpoints = [
-      new Checkpoint(1, 240),
-      new Checkpoint(2, 420),
-      new Checkpoint(3, 600),
-      new Checkpoint(4, 770),
-    ];
+    if (levelNum <= 2) {
+      this.checkpoints = [
+        new Checkpoint(1, 240),
+        new Checkpoint(2, 420),
+        new Checkpoint(3, 600),
+        new Checkpoint(4, 770),
+      ];
+    }
     this.checkpoints[0].active = true;
     this.setScreen(startPlaying ? "PLAYING" : "MENU");
   }
