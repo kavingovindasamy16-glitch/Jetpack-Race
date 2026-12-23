@@ -1231,7 +1231,7 @@ class GameState {
     if (
       !this.raceFinished &&
       this.completedCheckpoints === this.checkpoints.length &&
-      this.player.x >= CONFIG.FINISH_X - 10
+      this.player.x + this.player.halfW >= CONFIG.FINISH_X
     ) {
       this.raceFinished = true;
       this.sound.playVictory();
